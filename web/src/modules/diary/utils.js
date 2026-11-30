@@ -1,12 +1,12 @@
 // MY DIARY helpers — ported 1:1 from the prototype (JS 9565–9730 + computeDateLabel)
 import { DELEGATIONS } from '../../data/diary';
 import { TYPES } from '../../data/meetings';
-import { TODAY, toISO, parseDuration, addMinutes, startOfWeek, MONTHS, MONTHS_FULL, DAYS_LONG } from '../../utils/dates';
+import { today, toISO, parseDuration, addMinutes, startOfWeek, MONTHS, MONTHS_FULL, DAYS_LONG } from '../../utils/dates';
 import { tokens, fonts } from '../../theme/tokens';
 
 /** Local-date → 'YYYY-MM-DD' (toISOString() would shift the day in IST). */
 export { toISO };
-export const TODAY_ISO = toISO(TODAY);
+export const TODAY_ISO = toISO(today());
 
 export const START_HOUR = 7, END_HOUR = 22;       // 7am – 10pm
 export const PX_PER_MIN = 48 / 60;                // 48px per hour

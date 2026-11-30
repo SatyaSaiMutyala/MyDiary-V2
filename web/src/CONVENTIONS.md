@@ -56,7 +56,7 @@ OBS_CATEGORIES, OVERALL_OPTIONS, VISIT_TEMPLATES, LOG_TEMPLATES, DEPT_TEMPLATES,
 getEmployeeAssignment, DAYS_OF_WEEK(_FULL), PROJ_CATEGORIES, PROJ_STATUSES, TRANSCRIPT_DEMO, AI_SUMMARY_DEMO, logos).
 
 ## Utils
-`src/utils/dates.js`: TODAY (Sat 21 Nov 2026), todayStr(), parseDate, formatDate, formatDateLong, formatTime,
+`src/utils/dates.js`: today() (the real date, local midnight — never a frozen one), todayStr(), parseDate, formatDate, formatDateLong, formatTime,
 daysUntil, isToday, isOverdue, addDaysISO(n), startOfWeek, parseDuration, addMinutes, timeToMinutes, nowStamp,
 MONTHS, MONTHS_FULL, DAYS, DAYS_LONG.
 `src/utils/people.js`: initials, normExt, rsvpSummary, RSVP_LABELS, ownerAvatarColor, tdplEmail, posPill.

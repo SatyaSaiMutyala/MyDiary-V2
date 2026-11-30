@@ -14,7 +14,7 @@ import {
   useRemoveProjectMutation, useUpdateCriterionMutation, useUpdateMilestoneMutation, useUpdateProjectRiskMutation,
   useUpdateProjectTaskMutation,
 } from '../../store/api/projectsApi';
-import { TODAY } from '../../utils/dates';
+import { today, toISO} from '../../utils/dates';
 import { sortedMilestones } from './utils';
 
 /**
@@ -79,7 +79,7 @@ export default function useProjectActions(project) {
     async addMilestone(pid) {
       const name = await dlg.prompt('Milestone name:');
       if (!name) return;
-      const due = await dlg.prompt('Due date (YYYY-MM-DD):', new Date(TODAY.getTime() + 30 * 86400000).toISOString().slice(0, 10));
+      const due = await dlg.prompt('Due date (YYYY-MM-DD):', toISO(new Date(today().getTime() + 30 * 86400000)));
       if (!due) return;
       const owner = await dlg.prompt('Owner:', me);
       if (owner === null) return;
@@ -94,7 +94,7 @@ export default function useProjectActions(project) {
       const assigneeIn = await dlg.prompt('Assignee:', me);
       if (assigneeIn === null) return;
       const assignee = assigneeIn.trim() || me;
-      const due = await dlg.prompt('Due date (YYYY-MM-DD):', new Date(TODAY.getTime() + 14 * 86400000).toISOString().slice(0, 10));
+      const due = await dlg.prompt('Due date (YYYY-MM-DD):', toISO(new Date(today().getTime() + 14 * 86400000)));
       if (due === null) return;
       const priorityIn = await dlg.prompt('Priority (low / medium / high / critical):', 'medium');
       if (priorityIn === null) return;

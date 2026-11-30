@@ -10,7 +10,7 @@ import { useCrumbsValue } from '../store/CrumbsContext';
 import { useAppStore } from '../store/AppStore';
 import { useAuth } from '../auth/AuthContext';
 import { useListNotificationsQuery } from '../store/api/notificationsApi';
-import { TODAY } from '../utils/dates';
+import { today } from '../utils/dates';
 import { initials } from '../utils/people';
 import { viewerRole } from '../data/users';
 import NotificationsBell from '../features/NotificationsPanel';
@@ -83,7 +83,7 @@ export function useCrumbItems() {
 export default function Topbar() {
   const items = useCrumbItems();
   const navigate = useNavigate();
-  const today = TODAY.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  const todayLabel = today().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
   return (
     <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 1100, height: TOPBAR_HEIGHT, minHeight: TOPBAR_HEIGHT, flexShrink: 0, px: 2.5, display: 'flex', alignItems: 'center', gap: 1.5, bgcolor: tokens.card, borderBottom: `1px solid ${tokens.line}`, boxShadow: '0 4px 12px -8px rgba(16,21,28,.22)' }}>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline', minWidth: 0 }}>
@@ -99,7 +99,7 @@ export default function Topbar() {
         })}
       </Stack>
       <Box sx={{ flex: 1 }} />
-      <Typography sx={{ fontFamily: fonts.mono, fontSize: 11.5, color: tokens.muted, display: { xs: 'none', lg: 'block' } }}>{today}</Typography>
+      <Typography sx={{ fontFamily: fonts.mono, fontSize: 11.5, color: tokens.muted, display: { xs: 'none', lg: 'block' } }}>{todayLabel}</Typography>
       <ViewAsSwitcher />
       <NotificationsBell />
       <Box sx={{ width: '1px', height: 26, bgcolor: tokens.line }} />

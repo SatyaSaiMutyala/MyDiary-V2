@@ -5,7 +5,7 @@ import { ModalShell, Btn } from '../../../components';
 import { tokens, fonts } from '../../../theme/tokens';
 import { useListPeopleQuery } from '../../../store/api/usersApi';
 import PersonPicker from './PersonPicker';
-import { TODAY } from '../../../utils/dates';
+import { today, toISO} from '../../../utils/dates';
 import { useDialog } from '../../../components/Dialogs';
 import { DateInput } from '../../../components/DateTimeInput';
 
@@ -25,8 +25,8 @@ const ctrlSx = { width: '100%', mt: '6px', height: 40, p: '0 12px', border: `1px
 export default function StandaloneTaskModal({ open, onClose, onSubmit, me, task }) {
   const dlg = useDialog();
   const editing = Boolean(task);
-  const today = new Date(TODAY).toISOString().slice(0, 10);
-  const in7 = new Date(TODAY.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+  const todayISO = toISO(today());
+  const in7 = toISO(new Date(today().getTime() + 7 * 86400000));
   const [desc, setDesc] = useState(task?.desc ?? '');
   const [owner, setOwner] = useState(task && task.owner !== me ? task.owner : '');
   const [deadline, setDeadline] = useState(task?.deadline ?? in7);
@@ -74,7 +74,7 @@ export default function StandaloneTaskModal({ open, onClose, onSubmit, me, task 
           <Box component="label" sx={labelSx}>Deadline ✱</Box>
           <DateInput
             value={deadline}
-            min={today}
+            min={todayISO}
             onChange={e => setDeadline(e.target.value)}
             sx={{ mt: '6px' }}
             inputSx={{ height: 40, minHeight: 40 }}

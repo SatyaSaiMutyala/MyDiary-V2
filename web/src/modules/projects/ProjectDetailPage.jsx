@@ -7,7 +7,7 @@ import { tokens, fonts } from '../../theme/tokens';
 import { useGetProjectQuery } from '../../store/api/projectsApi';
 import { ApiError } from '../settings/components/listUi';
 import { useCrumbs } from '../../store/CrumbsContext';
-import { TODAY, parseDate } from '../../utils/dates';
+import { today, parseDate } from '../../utils/dates';
 import { PROJ_STATUSES } from '../../data/projects';
 import useProjectActions from './useProjectActions';
 import { projectAvgProgress, fmtRange, catOf, dayOf, STATUS_GRADIENT } from './utils';
@@ -55,7 +55,7 @@ export default function ProjectDetailPage() {
   const cat = catOf(p);
   const progress = projectAvgProgress(p);
   const end = parseDate(p.endDate);
-  const daysLeft = Math.round((end - TODAY) / 86400000);
+  const daysLeft = Math.round((end - today()) / 86400000);
   const totalMs = (p.milestones || []).length;
   const doneMs = (p.milestones || []).filter(m => m.status === 'done').length;
   const circ = 2 * Math.PI * 42;

@@ -6,7 +6,7 @@ import { tokens } from '../../theme/tokens';
 import { useAppStore } from '../../store/AppStore';
 import { useAuth } from '../../auth/AuthContext';
 import { hasModule } from '../../data/users';
-import { TODAY } from '../../utils/dates';
+import { today } from '../../utils/dates';
 import { errorMessage } from '../../store/api/baseApi';
 import { useCreateDiaryEntryMutation, useListDiaryQuery, useRemoveDiaryEntryMutation } from '../../store/api/diaryApi';
 import { useListMeetingsQuery } from '../../store/api/meetingsApi';
@@ -45,7 +45,7 @@ export default function DiaryPage() {
   const viewer = useMemo(() => ({ name: me, role: user?.title || user?.role || state.viewer.role }), [me, user?.title, user?.role, state.viewer.role]);
 
   // CURRENT_DIARY_DATE / VIEW / OWNER / VISIBLE_CALS
-  const [date, setDate] = useState(() => new Date(TODAY));
+  const [date, setDate] = useState(() => today());
   const [view, setView] = useState('week');
   const [owner, setOwner] = useState(me);
   const [visibleCals, setVisibleCals] = useState({ own: true, meetings: true, delegated: true });
@@ -144,7 +144,7 @@ export default function DiaryPage() {
         sub="Every meeting, focus block, travel plan, reminder — one calendar. Delegate access to your EA so they can fill it in for you. Invite anyone, inside or outside TrustLab." />
 
       <EaBanner viewer={viewer} owner={owner} canEdit={canEdit} onSwitchOwner={setOwner} />
-      <DiaryToolbar view={view} date={date} canEdit={canEdit} onView={setView} onNavigate={navigateBy} onToday={() => setDate(new Date(TODAY))} onNewEntry={openEntryModal} />
+      <DiaryToolbar view={view} date={date} canEdit={canEdit} onView={setView} onNavigate={navigateBy} onToday={() => setDate(today())} onNewEntry={openEntryModal} />
 
       <ApiError error={error} onRetry={retry} sx={{ mb: '14px' }} />
 

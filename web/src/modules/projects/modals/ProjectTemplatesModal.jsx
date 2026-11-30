@@ -16,7 +16,7 @@ const dayOffSx = { fontFamily: fonts.mono, fontSize: 10, color: tokens.slate, le
 
 /**
  * Project Templates Library (prototype 15667–15910), read from GET /api/projects/templates. Library view →
- * preview view → "Use" builds a draft (dates from TODAY offsets, milestone ids resolved) and hands it to
+ * preview view → "Use" builds a draft (dates from today() offsets, milestone ids resolved) and hands it to
  * onUse(draft) → wizard. The kit's used count goes up on the server when that project is saved.
  */
 export default function ProjectTemplatesModal({ open, onClose, onUse, projectCount = 0 }) {

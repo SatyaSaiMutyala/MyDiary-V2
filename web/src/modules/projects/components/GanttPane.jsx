@@ -1,6 +1,6 @@
 import { Box, ButtonBase, keyframes } from '@mui/material';
 import { tokens, fonts } from '../../../theme/tokens';
-import { TODAY, parseDate, isOverdue, MONTHS_FULL, DAYS } from '../../../utils/dates';
+import { today, parseDate, isOverdue, MONTHS_FULL, DAYS, toISO} from '../../../utils/dates';
 import { initials } from '../../../utils/people';
 import { projectAvgProgress, daysBetween, GANTT_ZOOM_CFG } from '../utils';
 import { useDialog } from '../../../components/Dialogs';
@@ -43,7 +43,7 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
   const totalDays = Math.round((rangeEnd - rangeStart) / 86400000) + 1;
   const totalWidth = totalDays * pxPerDay;
 
-  const todayStr = new Date(TODAY).toISOString().slice(0, 10);
+  const todayStr = toISO(today());
   const todayDate = parseDate(todayStr);
   const todayOffset = Math.round((todayDate - rangeStart) / 86400000) * pxPerDay;
 
@@ -89,7 +89,7 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
   const cells = (
     <Box sx={{ display: 'flex', position: 'absolute', inset: 0 }}>
       {allDays.map((d, i) => {
-        const dStr = d.toISOString().slice(0, 10);
+        const dStr = toISO(d);
         const isT = dStr === todayStr;
         const isW = d.getDay() === 0 || d.getDay() === 6;
         return <Box key={i} sx={{ flexShrink: 0, width: pxPerDay, borderRight: `1px solid ${tokens.lineSoft}`, height: '100%', boxSizing: 'border-box', bgcolor: isT ? tokens.yellowSoft : isW ? 'rgba(0,0,0,0.02)' : 'transparent', opacity: isT ? 0.4 : 1 }} />;
@@ -192,7 +192,7 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
                   <Box sx={{ p: '4px 8px', bgcolor: tokens.greenDeep, color: '#fff', fontFamily: fonts.serif, fontSize: 11, fontWeight: 700, borderRight: '1px solid rgba(255,255,255,0.15)', height: 22, display: 'flex', alignItems: 'center', position: 'sticky', top: 0, boxSizing: 'border-box', overflow: 'hidden', whiteSpace: 'nowrap' }}>{MONTHS_FULL[m.monthIdx]} {m.year}</Box>
                   <Box sx={{ display: 'flex', flex: 1 }}>
                     {m.days.map((d, i) => {
-                      const dStr = d.toISOString().slice(0, 10);
+                      const dStr = toISO(d);
                       const isT = dStr === todayStr;
                       const isW = d.getDay() === 0 || d.getDay() === 6;
                       const showLabel = zoom === 'day' || (zoom === 'week' && d.getDay() === 1) || (zoom === 'month' && d.getDate() === 1);

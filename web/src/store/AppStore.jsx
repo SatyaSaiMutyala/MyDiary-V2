@@ -10,7 +10,7 @@ import { DISCUSSION_LOGS } from '../data/logs';
 import { VISIT_OBSERVATIONS } from '../data/visits';
 import { buildInitialDepartments } from '../data/departments';
 import { PROJECTS, PROJ_TEMPLATES } from '../data/projects';
-import { TODAY } from '../utils/dates';
+import { today, toISO} from '../utils/dates';
 import { buildInitialUsers, viewerRole } from '../data/users';
 import { blockIfSpectating, spectate, spectatedUser } from '../features/spectate';
 import { useAuth } from '../auth/AuthContext';
@@ -20,11 +20,11 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 
 // Seed today's activity with a few pre-ticked items (mirrors seedActivity() in the prototype)
 function seedActivityLog() {
-  const today = new Date(TODAY).toISOString().slice(0,10);
-  const yesterday = new Date(TODAY.getTime() - 86400000).toISOString().slice(0,10);
+  const todayISO = toISO(today());
+  const yesterday = toISO(new Date(today().getTime() - 86400000));
   return {
     'Mohammed Fayazuddin': { [yesterday]: { opening: { t1: 'done', t2: 'done', t3: 'done' }, closing: { c1: 'done' }, weekly: {}, monthly: {}, review: {} } },
-    'Pallavi Elisetti': { [today]: { opening: { t1: 'done' }, closing: {}, weekly: {}, monthly: {}, review: {} } },
+    'Pallavi Elisetti': { [todayISO]: { opening: { t1: 'done' }, closing: {}, weekly: {}, monthly: {}, review: {} } },
   };
 }
 

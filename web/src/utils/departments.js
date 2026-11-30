@@ -1,5 +1,5 @@
 import { DAYS_OF_WEEK } from '../data/departments';
-import { TODAY, todayStr } from './dates';
+import { today, todayStr } from './dates';
 
 // Filter a task list to those applicable to the given position (or 'all in dept' tasks).
 export function tasksForPosition(allTasks, positionId, role) {
@@ -30,9 +30,9 @@ export function describeMonthly(dayOfMonth) {
 
 // Today's calendar facts used by My Activity / Dashboard / Department rollups
 export function todayFacts() {
-  const today = new Date(TODAY);
-  const t = new Date(today); t.setDate(t.getDate() + 1);
-  return { today, todayStr: todayStr(), dow: today.getDay(), dom: today.getDate(), isLastDay: t.getDate() === 1 };
+  const now = today();
+  const t = new Date(now); t.setDate(t.getDate() + 1);
+  return { today: now, todayStr: todayStr(), dow: now.getDay(), dom: now.getDate(), isLastDay: t.getDate() === 1 };
 }
 
 // Tasks due today for a person in a department, by lane

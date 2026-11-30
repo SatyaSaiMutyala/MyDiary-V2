@@ -32,7 +32,7 @@ export const auditApi = baseApi.injectEndpoints({
         }
         const blob = await res.blob();
         const cd = res.headers.get('content-disposition') || '';
-        const filename = /filename="?([^";]+)"?/.exec(cd)?.[1] || `mydiary-activity-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        const filename = /filename="?([^";]+)"?/.exec(cd)?.[1] || `mydiary-activity-log-${toISO(new Date())}.csv`;
         download(blob, filename);
         return { data: { filename, bytes: blob.size } };
       },

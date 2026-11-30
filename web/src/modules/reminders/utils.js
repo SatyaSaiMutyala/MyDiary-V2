@@ -1,6 +1,6 @@
 // Reminder helpers — the same wording the v1 mobile app used, so a reminder reads the same
 // everywhere. Recipients are names here, as they are throughout v2.
-import { TODAY, parseDate, formatDate, todayStr } from '../../utils/dates';
+import { today, parseDate, formatDate, todayStr, toISO} from '../../utils/dates';
 
 export const STATUS_PILL = {
   scheduled: { bg: 'rgba(37,99,235,0.10)', color: '#2563EB' },
@@ -12,7 +12,7 @@ export const STATUS_PILL = {
 export function whenLabel(r) {
   if (!r?.date) return '';
   const today = todayStr();
-  const tomorrow = new Date(TODAY.getTime() + 86400000).toISOString().slice(0, 10);
+  const tomorrow = toISO(new Date(today().getTime() + 86400000));
   const day = r.date === today ? 'Today' : r.date === tomorrow ? 'Tomorrow' : formatDate(parseDate(r.date));
   return `${day} · ${r.time}`;
 }

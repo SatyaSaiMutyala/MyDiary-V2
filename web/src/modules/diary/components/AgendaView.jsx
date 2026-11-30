@@ -33,7 +33,7 @@ export default function AgendaView({ date, entries, onOpenEntry, loading }) {
             <Box sx={{ bgcolor: isToday ? tokens.tealSofter : tokens.creamWarm, p: '10px 16px', fontFamily: fonts.mono, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 700, color: isToday ? tokens.tealDark : tokens.slate, display: 'flex', alignItems: 'center', gap: '10px', borderLeft: `3px solid ${tokens.teal}`, flexWrap: 'wrap' }}>
               {DAYS[dt.getDay()]}
               <Box component="span" sx={{ fontFamily: fonts.serif, fontSize: 18, color: tokens.ink, letterSpacing: '-0.01em', textTransform: 'none' }}>{dt.getDate()} {MONTHS[dt.getMonth()]}</Box>
-              {isToday && <Box component="span" sx={{ color: tokens.tealDark, fontWeight: 700 }}>· TODAY</Box>}
+              {isToday && <Box component="span" sx={{ color: tokens.tealDark, fontWeight: 700 }}>· today()</Box>}
               <Box component="span" sx={{ ml: 'auto', fontFamily: fonts.mono, color: tokens.slateSoft }}>{items.length} ITEM{items.length > 1 ? 'S' : ''}</Box>
             </Box>
             {items.map(e => {

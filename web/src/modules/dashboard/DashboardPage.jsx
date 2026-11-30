@@ -92,7 +92,7 @@ export default function DashboardPage() {
     { skip: scope === 'department' && !dept },
   );
 
-  const hour = new Date().getHours(); // real clock for the greeting only (TODAY is the simulated date)
+  const hour = new Date().getHours(); // real clock for the greeting only (today() is the simulated date)
   const greeting = hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   // ===== MY ACTIVITY STATS =====

@@ -1,6 +1,6 @@
 // Projects module helpers — verbatim logic from the prototype (lines 14604–14617, 15377–15390, 15417–15432)
 import { tokens } from '../../theme/tokens';
-import { TODAY, parseDate, isOverdue, MONTHS, addDaysISO } from '../../utils/dates';
+import { today, parseDate, isOverdue, MONTHS, addDaysISO, toISO} from '../../utils/dates';
 import { PROJ_CATEGORIES } from '../../data/projects';
 
 export function projectAvgProgress(p) {
@@ -109,8 +109,8 @@ export function blankDraft(viewerName, projectCount) {
     name: '', description: '',
     category: 'operations', priority: 'medium', status: 'planning',
     owner: viewerName,
-    startDate: new Date(TODAY).toISOString().slice(0, 10),
-    endDate: new Date(TODAY.getTime() + 60 * 86400000).toISOString().slice(0, 10),
+    startDate: toISO(today()),
+    endDate: toISO(new Date(today().getTime() + 60 * 86400000)),
     progress: 0,
     team: [{ name: viewerName, role: 'Project Lead' }],
     external: [],
@@ -119,14 +119,14 @@ export function blankDraft(viewerName, projectCount) {
 }
 
 /**
- * useProjectTemplate() draft builder (prototype 15842–15902) — dates from TODAY offsets, milestone index → a
+ * useProjectTemplate() draft builder (prototype 15842–15902) — dates from today() offsets, milestone index → a
  * draft id the API resolves to the real milestone when the wizard saves.
  */
 export function draftFromTemplate(t, viewerName, projectCount) {
-  const today = new Date(TODAY);
-  const startDate = today.toISOString().slice(0, 10);
-  const endDate = new Date(today.getTime() + t.suggestedDurationDays * 86400000).toISOString().slice(0, 10);
-  const mkDate = (off) => new Date(today.getTime() + off * 86400000).toISOString().slice(0, 10);
+  const now = today();
+  const startDate = toISO(now);
+  const endDate = toISO(new Date(now.getTime() + t.suggestedDurationDays * 86400000));
+  const mkDate = (off) => toISO(new Date(now.getTime() + off * 86400000));
   const stamp = Date.now();
 
   const milestones = (t.milestones || []).map((m, i) => ({

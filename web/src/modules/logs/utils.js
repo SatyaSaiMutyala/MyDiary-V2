@@ -1,5 +1,5 @@
 // Discussion-log helpers — 1:1 ports of the prototype's logic (lines 10700–11324)
-import { TODAY, parseDate, formatDate, DAYS, MONTHS, todayStr } from '../../utils/dates';
+import { today, parseDate, formatDate, DAYS, MONTHS, todayStr } from '../../utils/dates';
 
 // Who can see my logs and who I have spoken with are both answered by the API now:
 // GET /api/logs?mine=true scopes the list to the signed-in person (the prototype's myLogs), and
@@ -13,7 +13,7 @@ export function groupLogsByDay(logs) {
   const today = todayStr();
   return Object.entries(grouped).map(([dateStr, items]) => {
     const dt = parseDate(dateStr);
-    const diff = Math.round((TODAY - dt) / 86400000);
+    const diff = Math.round((today() - dt) / 86400000);
     const relative = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff <= 7 ? diff + ' days ago' : formatDate(dt);
     return { dateStr, items, relative, isToday: dateStr === today, big: `${DAYS[dt.getDay()]} ${dt.getDate()} ${MONTHS[dt.getMonth()]}` };
   });
