@@ -1,4 +1,5 @@
 import { Box } from '@mui/material';
+import { Icon } from '../../../components';
 import { tokens } from '../../../theme/tokens';
 import { DAYS, startOfWeek } from '../../../utils/dates';
 import { toISO, TODAY_ISO, entryOnDate } from '../utils';
