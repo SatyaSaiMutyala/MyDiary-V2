@@ -11,3 +11,4 @@ export { default as ModalShell, FootNote } from './ModalShell';
 export { DialogProvider, useDialog } from './Dialogs';
 export { DateInput, TimeInput, DurationInput, durationToMinutes, formatDuration } from './DateTimeInput';
 export { default as PeoplePicker } from './PeoplePicker';
+export { default as PersonSelect } from './PersonSelect';

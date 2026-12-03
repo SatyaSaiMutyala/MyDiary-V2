@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Box } from '@mui/material';
 import Grid from '@mui/material/Grid';
-import { ModalShell, Btn, Field, TextInput, TextArea, SelectInput } from '../../../components';
+import { ModalShell, Btn, Field, TextInput, TextArea, SelectInput, PersonSelect } from '../../../components';
 import { tokens } from '../../../theme/tokens';
 import { formatDate, parseDate } from '../../../utils/dates';
-import { inDept, weekEnd } from '../readiness';
+import { weekEnd } from '../readiness';
 
 /**
  * One activity of the takeoff checklist.
@@ -25,11 +25,6 @@ export default function ReadinessActModal({ act, deptId, depts = [], people = []
   const [saving, setSaving] = useState(false);
 
   const deptName = depts.find((d) => d.id === dept)?.name ?? '';
-  const { own, rest } = useMemo(() => {
-    const o = deptName ? people.filter((x) => inDept(x, deptName)) : [];
-    return { own: o, rest: people.filter((x) => !o.includes(x)) };
-  }, [people, deptName]);
-
   const submit = async () => {
     if (manages && !title.trim()) { setProblem('Describe the activity.'); return; }
     if (canAssign && !owner) { setProblem('Choose the person responsible for this activity.'); return; }
@@ -91,17 +86,10 @@ export default function ReadinessActModal({ act, deptId, depts = [], people = []
       </Grid>
 
       <Field label="Responsible person" req={canAssign} hint="one person, who is told when it becomes theirs" sx={{ mt: '12px' }}>
-        <SelectInput value={owner} disabled={!canAssign} onChange={(e) => { setOwner(e.target.value); if (problem) setProblem(''); }}>
-          <option value="">Choose a person</option>
-          {own.length > 0 && (
-            <optgroup label={deptName}>
-              {own.map((x) => <option key={x.id} value={x.name}>{x.name}{x.role ? ` · ${x.role}` : ''}</option>)}
-            </optgroup>
-          )}
-          <optgroup label={own.length ? 'Other departments' : 'All staff'}>
-            {rest.map((x) => <option key={x.id} value={x.name}>{x.name}{x.department ? ` · ${x.department}` : ''}</option>)}
-          </optgroup>
-        </SelectInput>
+        <PersonSelect value={owner} onChange={(v) => { setOwner(v); if (problem) setProblem(''); }}
+          people={people} preferDept={deptName} disabled={!canAssign}
+          invalid={Boolean(problem) && canAssign && !owner}
+          placeholder="Search the staff list…" />
       </Field>
 
       <Field label="Remarks" hint="optional" sx={{ mt: '12px' }}>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Box } from '@mui/material';
-import { ModalShell, Btn, Field, TextInput, SelectInput } from '../../../components';
+import { ModalShell, Btn, Field, TextInput, PersonSelect } from '../../../components';
 import { tokens } from '../../../theme/tokens';
 import { groupByDepartment } from '../../../data/people';
 import { inDept } from '../readiness';
@@ -20,10 +20,8 @@ export default function ReadinessDeptModal({ dept, people = [], canDelete = fals
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const { own, rest } = useMemo(() => {
-    const o = name ? people.filter((x) => inDept(x, name)) : [];
-    return { own: o, rest: people.filter((x) => !o.includes(x)) };
-  }, [people, name]);
+  /** Only to decide whether to warn that nobody is filed under this department. */
+  const own = useMemo(() => (name ? people.filter((x) => inDept(x, name)) : []), [people, name]);
 
   const departments = useMemo(() => groupByDepartment(people).map((g) => g.group).filter((g) => g !== 'No department'), [people]);
 
@@ -55,17 +53,9 @@ export default function ReadinessDeptModal({ dept, people = [], canDelete = fals
       </Field>
 
       <Field label="Readiness in-charge" req hint="answers for this department being ready" sx={{ mt: '12px' }}>
-        <SelectInput value={lead} onChange={(e) => { setLead(e.target.value); if (problem) setProblem(''); }}>
-          <option value="">Choose a person</option>
-          {own.length > 0 && (
-            <optgroup label={name}>
-              {own.map((x) => <option key={x.id} value={x.name}>{x.name}{x.role ? ` · ${x.role}` : ''}</option>)}
-            </optgroup>
-          )}
-          <optgroup label={own.length ? 'Other departments' : 'All staff'}>
-            {rest.map((x) => <option key={x.id} value={x.name}>{x.name}{x.department ? ` · ${x.department}` : ''}</option>)}
-          </optgroup>
-        </SelectInput>
+        <PersonSelect value={lead} onChange={(v) => { setLead(v); if (problem) setProblem(''); }}
+          people={people} preferDept={name} invalid={Boolean(problem) && !lead}
+          placeholder="Search the staff list…" />
       </Field>
 
       {name && own.length === 0 && people.length > 0 ? (
