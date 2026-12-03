@@ -37,6 +37,20 @@ projectsRouter.post('/:id/duplicate', projects.duplicate);
 projectsRouter.post('/:id/comments', validateBody(projects.commentSchema), projects.addComment);
 
 // Milestones and their acceptance criteria (criteria are addressed by position)
+// Readiness — the takeoff checklist. Who may call which of these is decided per project inside the
+// service (admin / project owner manage it; a department in-charge and the person responsible for an
+// activity may move their own), so the routes themselves only check that somebody is signed in.
+projectsRouter.post('/:id/readiness/seed', projects.loadReadinessSeed);
+projectsRouter.post('/:id/readiness/copy', validateBody(projects.readinessCopySchema), projects.copyReadiness);
+projectsRouter.post('/:id/readiness/clear', projects.clearForTakeoff);
+projectsRouter.post('/:id/readiness/withdraw', projects.withdrawTakeoff);
+projectsRouter.post('/:id/readiness/departments', validateBody(projects.readinessDeptSchema), projects.addReadinessDept);
+projectsRouter.patch('/:id/readiness/departments/:deptId', validateBody(projects.readinessDeptPatchSchema), projects.updateReadinessDept);
+projectsRouter.delete('/:id/readiness/departments/:deptId', projects.removeReadinessDept);
+projectsRouter.post('/:id/readiness/activities', validateBody(projects.readinessActSchema), projects.addReadinessAct);
+projectsRouter.patch('/:id/readiness/activities/:actId', validateBody(projects.readinessActPatchSchema), projects.updateReadinessAct);
+projectsRouter.delete('/:id/readiness/activities/:actId', projects.removeReadinessAct);
+
 projectsRouter.post('/:id/milestones', validateBody(projects.milestoneSchema), projects.addMilestone);
 projectsRouter.patch('/:id/milestones/:milestoneId', validateBody(projects.milestonePatchSchema), projects.updateMilestone);
 projectsRouter.delete('/:id/milestones/:milestoneId', projects.removeMilestone);

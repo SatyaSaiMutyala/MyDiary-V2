@@ -589,3 +589,135 @@ describe('telling people they are on a project', () => {
     expect((await inbox(kavya.token)).length).toBe(hersBefore);
   });
 });
+
+/**
+ * Readiness — the takeoff checklist.
+ *
+ * The rules it has to keep are about who may do what, and about the gate: a project is cleared only
+ * when every takeoff-gate activity is Ready, and reopening one takes the clearance away again. Both
+ * are the point of the whole tab, so both are tested rather than trusted.
+ */
+describe('the takeoff checklist', () => {
+  let pid = '';
+  let kavya;   // an ordinary employee, made in-charge of a department
+  let sravan;  // an ordinary employee, made responsible for one activity
+
+  const R = (path = '') => `/api/projects/${pid}/readiness${path}`;
+  const readiness = async (t = token) => (await request(ctx.app).get(`/api/projects/${pid}`).set(auth(t))).body.project.readiness;
+
+  beforeAll(async () => {
+    kavya = await createAndLogin(ctx.app, token, { name: 'Kavya Ready', email: 'kavya.ready@trustlab.co.in', role: 'employee', title: 'Technologist', department: 'Clinical Laboratory', modules: ['dashboard', 'projects'] });
+    sravan = await createAndLogin(ctx.app, token, { name: 'Sravan Ready', email: 'sravan.ready@trustlab.co.in', role: 'employee', title: 'Accountant', department: 'Finance', modules: ['dashboard', 'projects'] });
+  });
+
+  beforeEach(async () => {
+    const r = await request(ctx.app).post('/api/projects').set(auth(token))
+      .send({ name: 'Northstar under test', owner: 'Venkata Cherukuri', startDate: '2026-12-07', endDate: '2027-03-31' });
+    pid = r.body.project.id;
+  });
+
+  it('starts empty, and loads the Northstar checklist on request', async () => {
+    expect((await readiness()).depts).toEqual([]);
+
+    const r = await request(ctx.app).post(R('/seed')).set(auth(token));
+    expect(r.status).toBe(200);
+    const rd = r.body.project.readiness;
+    expect(rd.depts).toHaveLength(18);
+    expect(rd.acts).toHaveLength(102);
+    expect(rd.gates).toBe(55);
+    expect(rd.badge).toBe('0/55');
+    // Department Master names, so the in-charge picker can find that department's people.
+    expect(rd.depts.map((d) => d.name)).toContain('Information Technology');
+    expect(rd.depts.map((d) => d.name)).toContain('Clinical Laboratory');
+    // Every activity points at a department that is on the checklist.
+    const ids = new Set(rd.depts.map((d) => d.id));
+    expect(rd.acts.every((a) => ids.has(a.dept))).toBe(true);
+  });
+
+  it('loads the checklist only once', async () => {
+    await request(ctx.app).post(R('/seed')).set(auth(token));
+    const again = await request(ctx.app).post(R('/seed')).set(auth(token));
+    expect(again.status).toBe(400);
+    expect(again.body.error.message).toMatch(/already has a readiness checklist/i);
+  });
+
+  it('lets only an admin or the project owner build it', async () => {
+    const mine = await request(ctx.app).post(R('/departments')).set(auth(kavya.token)).send({ name: 'Logistics' });
+    expect(mine.status).toBe(403);
+    expect(mine.body.error.message).toMatch(/admin or the project owner/i);
+    expect((await request(ctx.app).post(R('/seed')).set(auth(kavya.token))).status).toBe(403);
+  });
+
+  it('lets the department in-charge assign, and the responsible person move their own activity', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token))
+      .send({ name: 'Clinical Laboratory', lead: 'Kavya Ready' })).body.project.readiness.depts[0];
+    const a = (await request(ctx.app).post(R('/activities')).set(auth(token))
+      .send({ dept: d.id, title: 'Dry run from all 6 points to the NRL', gate: true, week: 4 })).body.project.readiness.acts[0];
+
+    // Somebody with no part in it cannot give the work away.
+    expect((await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(sravan.token)).send({ owner: 'Sravan Ready' })).status).toBe(403);
+
+    // The in-charge can.
+    const assigned = await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(kavya.token)).send({ owner: 'Sravan Ready' });
+    expect(assigned.status).toBe(200);
+
+    // And the person it was given to can move it, but not rewrite what it is.
+    expect((await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(sravan.token)).send({ status: 'in-progress' })).status).toBe(200);
+    expect((await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(sravan.token)).send({ title: 'Something else' })).status).toBe(403);
+  });
+
+  it('refuses to move an activity that is nobody’s', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token)).send({ name: 'Logistics' })).body.project.readiness.depts[0];
+    const a = (await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Riders in place' })).body.project.readiness.acts[0];
+    const r = await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(token)).send({ status: 'ready' });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toMatch(/responsible person/i);
+  });
+
+  it('clears for takeoff only when every gate is ready, and only for an admin', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token)).send({ name: 'Logistics', lead: 'Kavya Ready' })).body.project.readiness.depts[0];
+    const gate = (await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Route chart signed off', gate: true, owner: 'Kavya Ready' })).body.project.readiness.acts[0];
+    await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Nice to have', gate: false, owner: 'Kavya Ready' });
+
+    const tooSoon = await request(ctx.app).post(R('/clear')).set(auth(token));
+    expect(tooSoon.status).toBe(400);
+    expect(tooSoon.body.error.message).toMatch(/still not Ready/i);
+
+    await request(ctx.app).patch(R(`/activities/${gate.id}`)).set(auth(kavya.token)).send({ status: 'ready' });
+
+    // The supporting activity is still open, which must not hold the project back.
+    expect((await request(ctx.app).post(R('/clear')).set(auth(kavya.token))).status).toBe(403);
+    const cleared = await request(ctx.app).post(R('/clear')).set(auth(token));
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.project.readiness.cleared.by).toBe('Venkata Cherukuri');
+  });
+
+  it('withdraws the clearance the moment a gate is reopened', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token)).send({ name: 'Logistics' })).body.project.readiness.depts[0];
+    const gate = (await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Route chart', gate: true, owner: 'Venkata Cherukuri' })).body.project.readiness.acts[0];
+    await request(ctx.app).patch(R(`/activities/${gate.id}`)).set(auth(token)).send({ status: 'ready' });
+    await request(ctx.app).post(R('/clear')).set(auth(token));
+    expect((await readiness()).cleared).not.toBeNull();
+
+    const reopened = await request(ctx.app).patch(R(`/activities/${gate.id}`)).set(auth(token)).send({ status: 'blocked' });
+    expect(reopened.body.project.readiness.cleared).toBeNull();
+  });
+
+  it('removes a department with its activities, and says so in the timeline', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token)).send({ name: 'Logistics' })).body.project.readiness.depts[0];
+    await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'One' });
+    await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Two' });
+
+    const gone = await request(ctx.app).delete(R(`/departments/${d.id}`)).set(auth(token));
+    expect(gone.body.project.readiness.depts).toHaveLength(0);
+    expect(gone.body.project.readiness.acts).toHaveLength(0);
+    expect(gone.body.project.activity[0].action).toMatch(/removed Logistics .* 2 activities/);
+  });
+
+  it('tells somebody when an activity becomes theirs', async () => {
+    const d = (await request(ctx.app).post(R('/departments')).set(auth(token)).send({ name: 'Logistics' })).body.project.readiness.depts[0];
+    await request(ctx.app).post(R('/activities')).set(auth(token)).send({ dept: d.id, title: 'Cold boxes checked', owner: 'Kavya Ready' });
+    const inbox = (await request(ctx.app).get('/api/notifications?limit=10').set(auth(kavya.token))).body.items ?? [];
+    expect(inbox.some((n) => n.text.includes('Cold boxes checked'))).toBe(true);
+  });
+});

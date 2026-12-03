@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { currentUser } from '../middleware/auth.js';
-import { MILESTONE_STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_HEALTH, PROJECT_PHASES, PROJECT_STATUSES, Project, RISK_STATUSES, TASK_STATUSES, serializeProject } from '../models/Project.js';
+import { MILESTONE_STATUSES, PRIORITIES, PROJECT_CATEGORIES, PROJECT_HEALTH, PROJECT_PHASES, PROJECT_STATUSES, Project, READINESS_STATUSES, RISK_STATUSES, TASK_STATUSES, serializeProject } from '../models/Project.js';
 import { ProjectTemplate, serializeProjectTemplate } from '../models/ProjectTemplate.js';
 import { describeChanges } from '../services/audit.js';
 import { notify } from '../services/notifications.js';
 import { isValidDateStr, sameName, short } from '../services/people.js';
 import * as projects from '../services/projects.js';
+import * as readiness from '../services/readiness.js';
 import { badRequest, forbidden } from '../utils/errors.js';
 import { html } from '../utils/html.js';
 import { andClause, buildListQuery, extractFlags } from '../utils/listQuery.js';
@@ -665,3 +666,174 @@ export const useTemplate = async (req, res) => {
   await respond(req, res, p, { template: serializeProjectTemplate(await ProjectTemplate.findById(t._id)) });
 };
 
+
+// ---------- readiness: the takeoff checklist ----------
+
+const readinessStatus = z.enum(READINESS_STATUSES, { error: `Status must be one of: ${READINESS_STATUSES.join(', ')}.` });
+
+export const readinessDeptSchema = z
+  .object({
+    name: text('Department', 120).min(1, 'Name the department.'),
+    head: text('Head', 120).optional(),
+    lead: text('In-charge', 120).optional(),
+  })
+  .strict();
+export const readinessDeptPatchSchema = readinessDeptSchema.partial().strict().refine((v) => Object.keys(v).length > 0, 'Nothing to change — send at least one field.');
+
+export const readinessActSchema = z
+  .object({
+    dept: text('Department', 40).min(1, 'Say which department this belongs to.'),
+    title: text('Activity', 400).min(1, 'Describe the activity.'),
+    evidence: text('Ready when', 600).optional(),
+    gate: z.boolean().optional(),
+    week: z.number().int().min(1, 'Week must be 1 to 4.').max(4, 'Week must be 1 to 4.').optional(),
+    owner: text('Responsible person', 120).optional(),
+    remarks: text('Remarks', 600).optional(),
+  })
+  .strict();
+export const readinessActPatchSchema = readinessActSchema
+  .partial()
+  .extend({ status: readinessStatus.optional() })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change — send at least one field.');
+
+export const readinessCopySchema = z.object({ from: text('Project', 40).min(1, 'Say which project to copy from.') }).strict();
+
+/** Writes the change into the project's Activity timeline and answers with the whole project. */
+const readinessDone = (req, res, p, details) => {
+  auditUpdate(res, p, details);
+  return respond(req, res, p);
+};
+
+/** POST /api/projects/:id/readiness/seed @type {import('express').RequestHandler} */
+export const loadReadinessSeed = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const n = readiness.loadSeed(p, me);
+  await p.save();
+  await readinessDone(req, res, p, `loaded the takeoff checklist — ${n.departments} departments, ${n.activities} activities`);
+};
+
+/** POST /api/projects/:id/readiness/copy @type {import('express').RequestHandler} */
+export const copyReadiness = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const src = await projects.findProjectOr404(req.body.from);
+  const n = readiness.copyFrom(p, src, me);
+  await p.save();
+  await readinessDone(req, res, p, `copied the takeoff checklist from "${short(src.name, 60)}" — ${n.departments} departments, ${n.activities} activities`);
+};
+
+/** POST /api/projects/:id/readiness/departments @type {import('express').RequestHandler} */
+export const addReadinessDept = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const d = readiness.addDept(p, req.body, me);
+  await p.save();
+  await readinessDone(req, res, p, `added ${d.name} to the takeoff checklist${d.lead ? `, in-charge ${d.lead}` : ''}`);
+};
+
+/** PATCH /api/projects/:id/readiness/departments/:deptId @type {import('express').RequestHandler} */
+export const updateReadinessDept = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const before = (() => { const d = p.readiness?.depts?.id(req.params.deptId); return d ? { name: d.name, lead: d.lead } : null; })();
+  const d = readiness.patchDept(p, req.params.deptId, req.body, me);
+  await p.save();
+  const bits = [];
+  if (before && before.name !== d.name) bits.push(`renamed ${before.name} to ${d.name}`);
+  if (before && before.lead !== d.lead) bits.push(d.lead ? `made ${d.lead} readiness in-charge for ${d.name}` : `cleared the readiness in-charge for ${d.name}`);
+  await readinessDone(req, res, p, bits.length ? bits.join(' and ') : `updated ${d.name} on the takeoff checklist`);
+};
+
+/** DELETE /api/projects/:id/readiness/departments/:deptId @type {import('express').RequestHandler} */
+export const removeReadinessDept = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const gone = readiness.removeDept(p, req.params.deptId, me);
+  const withdrawn = readiness.reviewClearance(p);
+  await p.save();
+  await readinessDone(req, res, p, `removed ${gone.name} from the takeoff checklist with its ${gone.activities} activit${gone.activities === 1 ? 'y' : 'ies'}${withdrawn ? ' — takeoff clearance withdrawn' : ''}`);
+};
+
+/** POST /api/projects/:id/readiness/activities @type {import('express').RequestHandler} */
+export const addReadinessAct = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const a = readiness.addAct(p, req.body, me);
+  const withdrawn = readiness.reviewClearance(p);
+  await p.save();
+  if (a.owner && !sameName(a.owner, me.name)) await notifyReadinessOwner(p, a, me);
+  await readinessDone(req, res, p, `added the readiness activity "${short(a.title, 70)}"${withdrawn ? ' — takeoff clearance withdrawn' : ''}`);
+};
+
+/** PATCH /api/projects/:id/readiness/activities/:actId @type {import('express').RequestHandler} */
+export const updateReadinessAct = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const was = (() => { const a = p.readiness?.acts?.id(req.params.actId); return a ? { owner: a.owner, status: a.status } : null; })();
+  const a = readiness.patchAct(p, req.params.actId, req.body, me);
+  const withdrawn = readiness.reviewClearance(p);
+  await p.save();
+
+  const bits = [];
+  if (was && was.owner !== a.owner) {
+    bits.push(a.owner ? `made ${a.owner} responsible for "${short(a.title, 60)}"` : `cleared the responsible person for "${short(a.title, 60)}"`);
+    if (a.owner && !sameName(a.owner, me.name)) await notifyReadinessOwner(p, a, me);
+  }
+  if (was && was.status !== a.status) bits.push(`marked "${short(a.title, 60)}" as ${READINESS_LABEL[a.status]}`);
+  if (!bits.length) bits.push(`updated the readiness activity "${short(a.title, 60)}"`);
+  if (withdrawn) bits.push('takeoff clearance withdrawn because a gate was reopened');
+  await readinessDone(req, res, p, bits.join(' — '));
+};
+
+/** DELETE /api/projects/:id/readiness/activities/:actId @type {import('express').RequestHandler} */
+export const removeReadinessAct = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  const gone = readiness.removeAct(p, req.params.actId, me);
+  const withdrawn = readiness.reviewClearance(p);
+  await p.save();
+  await readinessDone(req, res, p, `deleted the readiness activity "${short(gone.title, 70)}"${withdrawn ? ' — takeoff clearance withdrawn' : ''}`);
+};
+
+/** POST /api/projects/:id/readiness/clear @type {import('express').RequestHandler} */
+export const clearForTakeoff = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  readiness.clearForTakeoff(p, me);
+  await p.save();
+  // Everybody carrying readiness work hears that the project is away.
+  const people = [...new Set([p.owner, ...(p.readiness?.depts ?? []).map((d) => d.lead), ...(p.readiness?.acts ?? []).map((a) => a.owner)].filter(Boolean))]
+    .filter((n) => !sameName(n, me.name));
+  if (people.length) {
+    await notify({
+      userNames: people,
+      type: 'project',
+      icon: '🚀',
+      text: html`<strong>${me.name}</strong> cleared <em>${short(p.name, 70)}</em> for takeoff — every readiness gate is ready.`,
+    });
+  }
+  await readinessDone(req, res, p, 'cleared the project for takeoff');
+};
+
+/** POST /api/projects/:id/readiness/withdraw @type {import('express').RequestHandler} */
+export const withdrawTakeoff = async (req, res) => {
+  const me = currentUser(req);
+  const p = await projects.findProjectOr404(req.params.id);
+  readiness.withdrawClearance(p, me);
+  await p.save();
+  await readinessDone(req, res, p, 'withdrew the takeoff clearance');
+};
+
+/** The one message a person gets when a readiness activity becomes theirs. */
+const notifyReadinessOwner = (p, a, me) =>
+  notify({
+    userName: a.owner,
+    type: 'project',
+    icon: '📋',
+    text: html`<strong>${me.name}</strong> made you responsible for "${short(a.title, 60)}" on the takeoff checklist of <em>${short(p.name, 60)}</em>.`,
+  });
+
+/** How a status reads in the Activity timeline. */
+const READINESS_LABEL = { 'not-started': 'Not started', 'in-progress': 'In progress', blocked: 'Blocked', ready: 'Ready' };

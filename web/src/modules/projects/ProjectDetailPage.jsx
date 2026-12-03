@@ -14,6 +14,7 @@ import { projectAvgProgress, fmtRange, catOf, dayOf, STATUS_GRADIENT } from './u
 import OverviewPane from './components/OverviewPane';
 import GanttPane from './components/GanttPane';
 import MilestonesPane from './components/MilestonesPane';
+import ReadinessPane from './components/ReadinessPane';
 import TasksPane from './components/TasksPane';
 import TeamPane from './components/TeamPane';
 import KpisPane from './components/KpisPane';
@@ -64,6 +65,8 @@ export default function ProjectDetailPage() {
   const tabs = [
     { key: 'overview', icon: '', label: 'Overview' },
     { key: 'gantt', icon: '', label: 'Timeline' },
+    // Gates ready of gates, the one number that says whether this project may start.
+    { key: 'readiness', icon: '', label: 'Readiness', count: p.readiness?.gates ? p.readiness.badge : undefined },
     { key: 'milestones', icon: '', label: 'Milestones', count: `${doneMs}/${totalMs}` },
     { key: 'tasks', icon: '✓', label: 'Tasks', count: (p.tasks || []).length },
     { key: 'team', icon: '', label: 'Team', count: (p.team || []).length + (p.external || []).length },
@@ -113,6 +116,7 @@ export default function ProjectDetailPage() {
 
       {tab === 'overview' && <OverviewPane p={p} />}
       {tab === 'gantt' && <GanttPane p={p} actions={actions} zoom={ganttZoom} setZoom={setGanttZoom} />}
+      {tab === 'readiness' && <ReadinessPane p={p} />}
       {tab === 'milestones' && <MilestonesPane p={p} actions={actions} />}
       {tab === 'tasks' && <TasksPane p={p} actions={actions} groupBy={tasksGroupBy} setGroupBy={setTasksGroupBy} />}
       {tab === 'team' && <TeamPane p={p} actions={actions} />}

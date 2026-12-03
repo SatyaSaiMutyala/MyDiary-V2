@@ -76,6 +76,59 @@ const externalSchema = new Schema({
  * the Activity pane is not stored — it is read back from the Activity Log (services/projects.js
  * `projectActivity`), so the feed can only ever contain changes that really happened.
  */
+/**
+ * Readiness — the takeoff checklist.
+ *
+ * Before a project starts for real, each department it depends on has things it must finish. The
+ * project is cleared for takeoff only when every activity marked as a takeoff gate is Ready, and
+ * only an admin may clear it. A department carries one in-charge who answers for it; an activity
+ * carries one responsible person who does it.
+ */
+export const READINESS_STATUSES = /** @type {const} */ (['not-started', 'in-progress', 'blocked', 'ready']);
+
+const readinessDeptSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    /** The business head or owner the department answers to, as the checklist words it. */
+    head: { type: String, default: '', trim: true },
+    /** One of that department's people; answers for the whole department being ready. */
+    lead: { type: String, default: '', trim: true },
+  },
+  { _id: true },
+);
+
+const readinessActSchema = new Schema(
+  {
+    dept: { type: Schema.Types.ObjectId, required: true },
+    title: { type: String, required: true, trim: true },
+    /** What has to exist before this can be called Ready. */
+    evidence: { type: String, default: '', trim: true },
+    /** A takeoff gate holds the project back; a supporting activity may close after takeoff. */
+    gate: { type: Boolean, default: true },
+    /** Week 1–4 of Month 1, counted from the project's start date. */
+    week: { type: Number, default: 1, min: 1, max: 4 },
+    owner: { type: String, default: '', trim: true },
+    remarks: { type: String, default: '', trim: true },
+    status: { type: String, enum: READINESS_STATUSES, default: 'not-started' },
+    doneAt: { type: String, default: '' },
+    doneBy: { type: String, default: '' },
+  },
+  { _id: true },
+);
+
+const readinessSchema = new Schema(
+  {
+    depts: { type: [readinessDeptSchema], default: [] },
+    acts: { type: [readinessActSchema], default: [] },
+    /** Set when an admin clears the project; cleared again the moment a gate is reopened. */
+    cleared: {
+      by: { type: String, default: '' },
+      at: { type: String, default: '' },
+    },
+  },
+  { _id: false },
+);
+
 const projectSchema = new Schema(
   {
     code: { type: String, required: true, trim: true },
@@ -96,6 +149,7 @@ const projectSchema = new Schema(
     tasks: { type: [taskSchema], default: [] },
     kpis: { type: [kpiSchema], default: [] },
     risks: { type: [riskSchema], default: [] },
+    readiness: { type: readinessSchema, default: () => ({ depts: [], acts: [], cleared: { by: '', at: '' } }) },
     /** Derived on every save, so `?health=red` and the serialized value can never disagree. */
     health: { type: String, enum: PROJECT_HEALTH, default: 'green' },
     phase: { type: String, enum: PROJECT_PHASES, default: 'not-started' },
@@ -199,6 +253,43 @@ const serializeRisk = (r) => ({
  * @param {any} p a Project document
  * @param {{ user: string, action: string, at: string, atIso: string }[]} [activity]
  */
+/**
+ * The readiness checklist as the tab renders it. Counts come with it so the tab's badge and the
+ * portfolio do not each have to recount the same activities.
+ * @param {any} r
+ */
+export function serializeReadiness(r) {
+  const depts = (r?.depts ?? []).map((d) => ({ id: d._id.toString(), name: d.name, head: d.head ?? '', lead: d.lead ?? '' }));
+  const acts = (r?.acts ?? []).map((a) => ({
+    id: a._id.toString(),
+    dept: a.dept.toString(),
+    title: a.title,
+    evidence: a.evidence ?? '',
+    gate: a.gate !== false,
+    week: a.week ?? 1,
+    owner: a.owner ?? '',
+    remarks: a.remarks ?? '',
+    status: a.status ?? 'not-started',
+    doneAt: a.doneAt ?? '',
+    doneBy: a.doneBy ?? '',
+  }));
+  const gates = acts.filter((a) => a.gate);
+  const gatesReady = gates.filter((a) => a.status === 'ready').length;
+  return {
+    depts,
+    acts,
+    cleared: r?.cleared?.at ? { by: r.cleared.by, at: r.cleared.at } : null,
+    gates: gates.length,
+    gatesReady,
+    total: acts.length,
+    ready: acts.filter((a) => a.status === 'ready').length,
+    blocked: acts.filter((a) => a.status === 'blocked').length,
+    unassigned: acts.filter((a) => !a.owner).length,
+    // What the tab's pill shows: "12/55".
+    badge: `${gatesReady}/${gates.length}`,
+  };
+}
+
 export function serializeProject(p, activity = []) {
   const milestones = (p.milestones ?? []).map(serializeMilestone);
   const tasks = (p.tasks ?? []).map(serializeTask);
@@ -223,6 +314,7 @@ export function serializeProject(p, activity = []) {
     tasks,
     kpis: (p.kpis ?? []).map(serializeKpi),
     risks,
+    readiness: serializeReadiness(p.readiness),
     activity,
     template: str(p.template),
     createdBy: { id: str(p.createdBy?.id), name: p.createdBy?.name ?? '' },

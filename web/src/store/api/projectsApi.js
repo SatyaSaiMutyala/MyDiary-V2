@@ -57,6 +57,57 @@ export const projectsApi = baseApi.injectEndpoints({
     }),
 
     // ---- milestones and their acceptance criteria ----
+    // ---- readiness: the takeoff checklist ----
+    loadReadinessSeed: b.mutation({
+      query: ({ id }) => ({ url: `/projects/${id}/readiness/seed`, method: 'POST' }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    copyReadiness: b.mutation({
+      query: ({ id, from }) => ({ url: `/projects/${id}/readiness/copy`, method: 'POST', body: { from } }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    clearForTakeoff: b.mutation({
+      query: ({ id }) => ({ url: `/projects/${id}/readiness/clear`, method: 'POST' }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id, NOTIFS),
+    }),
+    withdrawTakeoff: b.mutation({
+      query: ({ id }) => ({ url: `/projects/${id}/readiness/withdraw`, method: 'POST' }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    addReadinessDept: b.mutation({
+      query: ({ id, ...body }) => ({ url: `/projects/${id}/readiness/departments`, method: 'POST', body }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    updateReadinessDept: b.mutation({
+      query: ({ id, deptId, ...body }) => ({ url: `/projects/${id}/readiness/departments/${deptId}`, method: 'PATCH', body }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    removeReadinessDept: b.mutation({
+      query: ({ id, deptId }) => ({ url: `/projects/${id}/readiness/departments/${deptId}`, method: 'DELETE' }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
+    addReadinessAct: b.mutation({
+      query: ({ id, ...body }) => ({ url: `/projects/${id}/readiness/activities`, method: 'POST', body }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id, NOTIFS),
+    }),
+    updateReadinessAct: b.mutation({
+      query: ({ id, actId, ...body }) => ({ url: `/projects/${id}/readiness/activities/${actId}`, method: 'PATCH', body }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id, NOTIFS),
+    }),
+    removeReadinessAct: b.mutation({
+      query: ({ id, actId }) => ({ url: `/projects/${id}/readiness/activities/${actId}`, method: 'DELETE' }),
+      transformResponse: unwrap,
+      invalidatesTags: (_r, _e, { id }) => touches(id),
+    }),
     addMilestone: b.mutation({
       query: ({ id, ...body }) => ({ url: `/projects/${id}/milestones`, method: 'POST', body }),
       transformResponse: unwrap,
@@ -203,4 +254,7 @@ export const {
   useAddMemberMutation, useUpdateMemberMutation, useRemoveMemberMutation,
   useAddExternalMutation, useUpdateExternalMutation, useRemoveExternalMutation,
   useListProjectTemplatesQuery, useGetProjectTemplateQuery, useUseProjectTemplateMutation,
+  useLoadReadinessSeedMutation, useCopyReadinessMutation, useClearForTakeoffMutation, useWithdrawTakeoffMutation,
+  useAddReadinessDeptMutation, useUpdateReadinessDeptMutation, useRemoveReadinessDeptMutation,
+  useAddReadinessActMutation, useUpdateReadinessActMutation, useRemoveReadinessActMutation,
 } = projectsApi;
