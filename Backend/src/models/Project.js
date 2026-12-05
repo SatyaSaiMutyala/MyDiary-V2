@@ -26,6 +26,7 @@ const criterionSchema = new Schema(
 const milestoneSchema = new Schema({
   name: { type: String, required: true, trim: true },
   /** 'YYYY-MM-DD' — stored as a string like a meeting's date, so ranges still compare correctly. */
+  startDate: { type: String, default: '' },
   dueDate: { type: String, default: '' },
   status: { type: String, enum: MILESTONE_STATUSES, default: 'todo' },
   owner: { type: String, default: '', trim: true },
@@ -215,6 +216,7 @@ const str = (id) => (id ? id.toString() : null);
 const serializeMilestone = (m) => ({
   id: m._id.toString(),
   name: m.name,
+  startDate: m.startDate ?? '',
   dueDate: m.dueDate ?? '',
   status: m.status,
   owner: m.owner ?? '',

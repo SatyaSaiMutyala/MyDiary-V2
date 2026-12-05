@@ -38,6 +38,7 @@ const criterion = z.object({ text: text('Acceptance criterion', 500).min(1, 'Ent
 
 const milestoneFields = {
   name: text('Milestone name', 200).min(1, 'Enter the milestone name.'),
+  startDate: dateOrBlank('Start date').optional(),
   dueDate: dateOrBlank('Due date').optional(),
   status: milestoneStatusField.optional(),
   owner: text('Owner', 120).optional(),
@@ -271,8 +272,13 @@ export const get = async (req, res) => {
 
 /** PATCH /api/projects/:id @type {import('express').RequestHandler} */
 export const update = async (req, res) => {
+  const me = currentUser(req);
   const p = await projects.findProjectOr404(req.params.id);
-  const before = await projects.patchProject(p, req.body, currentUser(req));
+  // The same rule as everything inside the project. Without it anybody with the Projects module
+  // could rename, re-date or re-own a project they merely work on — while being refused the much
+  // smaller change of renaming one of its milestones.
+  if (!readiness.canManage(p, me)) throw forbidden('Only an admin or the project owner can edit this project.');
+  const before = await projects.patchProject(p, req.body, me);
   const changes = describeChanges(before, projects.projectSnapshot(p), projects.PROJECT_CHANGE_FIELDS);
   if (changes) audit(res, p, `updated the project — ${changes}`);
   else res.locals.audit = false;
@@ -310,12 +316,40 @@ export const addComment = async (req, res) => {
 // ---------- milestones ----------
 
 /** POST /api/projects/:id/milestones @type {import('express').RequestHandler} */
+/**
+ * Changing or removing what a project holds is for an admin or the project's owner.
+ *
+ * Moving something along is not changing it: anybody on the project still ticks a task done,
+ * closes a milestone, mitigates a risk or ticks an acceptance criterion, because that is the work
+ * itself. Only the fields that *describe* the thing — its name, owner, dates, severity, the
+ * milestone it hangs off — are held back, so a board cannot be quietly rewritten by whoever
+ * happens to open it. The same rule the Readiness tab uses, and the same words when it refuses.
+ *
+ * @param {any} p @param {any} me @param {string} what for the message, e.g. 'delete a milestone'
+ */
+function requireManage(p, me, what) {
+  if (!readiness.canManage(p, me)) throw forbidden(`Only an admin or the project owner can ${what}.`);
+}
+
+/**
+ * True when a patch only moves something along rather than rewriting it.
+ * @param {any} body @param {string[]} fields the "doing the work" fields for that kind of thing
+ */
+const progressOnly = (body, fields) => {
+  const keys = Object.keys(body ?? {});
+  return keys.length > 0 && keys.every((k) => fields.includes(k));
+};
+
 export const addMilestone = async (req, res) => {
   const me = currentUser(req);
   const p = await projects.findProjectOr404(req.params.id);
   const body = req.body;
+  if (body.startDate && body.dueDate && body.startDate > body.dueDate) {
+    throw badRequest('The due date must be on or after the start date.', [{ field: 'dueDate', message: 'On or after the start date.' }]);
+  }
   p.milestones.push({
     name: body.name,
+    startDate: body.startDate ?? '',
     dueDate: body.dueDate ?? '',
     status: body.status ?? 'todo',
     owner: body.owner ?? me.name,
@@ -335,13 +369,23 @@ export const addMilestone = async (req, res) => {
 /** PATCH /api/projects/:id/milestones/:milestoneId @type {import('express').RequestHandler} */
 export const updateMilestone = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  if (!progressOnly(req.body, ['status'])) requireManage(p, currentUser(req), 'edit a milestone');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
-  const before = { name: m.name, dueDate: m.dueDate, status: m.status, owner: m.owner, description: m.description };
-  for (const f of ['name', 'dueDate', 'status', 'owner', 'description']) if (req.body[f] !== undefined) m[f] = req.body[f];
+  const FIELDS = ['name', 'startDate', 'dueDate', 'status', 'owner', 'description'];
+  const snapshot = () => Object.fromEntries(FIELDS.map((f) => [f, m[f]]));
+  const before = snapshot();
+  // Checked against the values the milestone will end up with, not only against what was sent:
+  // moving the start date past an existing due date is the same mistake as sending both at once.
+  const start = req.body.startDate ?? m.startDate;
+  const due = req.body.dueDate ?? m.dueDate;
+  if (start && due && start > due) {
+    throw badRequest('The due date must be on or after the start date.', [{ field: 'dueDate', message: 'On or after the start date.' }]);
+  }
+  for (const f of FIELDS) if (req.body[f] !== undefined) m[f] = req.body[f];
   if (req.body.acceptanceCriteria !== undefined) m.acceptanceCriteria = req.body.acceptanceCriteria.map((/** @type {any} */ c) => ({ text: c.text, done: !!c.done }));
   await p.save();
   const statusOnly = req.body.status !== undefined && Object.keys(req.body).length === 1;
-  const changes = describeChanges(before, { name: m.name, dueDate: m.dueDate, status: m.status, owner: m.owner, description: m.description }, ['name', 'dueDate', 'status', 'owner', 'description']);
+  const changes = describeChanges(before, snapshot(), FIELDS);
   const verb = m.status === 'done' ? 'completed' : before.status === 'done' ? 'reopened' : 'set';
   auditUpdate(
     res,
@@ -360,6 +404,7 @@ export const updateMilestone = async (req, res) => {
 /** DELETE /api/projects/:id/milestones/:milestoneId @type {import('express').RequestHandler} */
 export const removeMilestone = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'delete a milestone');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const name = m.name;
   // Tasks and risks that pointed at it become project-level work rather than disappearing with it.
@@ -390,6 +435,7 @@ export const addCriterion = async (req, res) => {
  */
 export const updateCriterion = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  if (!progressOnly(req.body, ['done'])) requireManage(p, currentUser(req), 'edit an acceptance criterion');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const c = projects.criterionOr404(m, indexParam(req.params.index));
   if (req.body.text !== undefined) c.text = req.body.text;
@@ -406,6 +452,7 @@ export const updateCriterion = async (req, res) => {
 /** DELETE /api/projects/:id/milestones/:milestoneId/criteria/:index @type {import('express').RequestHandler} */
 export const removeCriterion = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'delete an acceptance criterion');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const idx = indexParam(req.params.index);
   const c = projects.criterionOr404(m, idx);
@@ -445,6 +492,7 @@ export const addTask = async (req, res) => {
 export const updateTask = async (req, res) => {
   const me = currentUser(req);
   const p = await projects.findProjectOr404(req.params.id);
+  if (!progressOnly(req.body, ['status'])) requireManage(p, me, 'edit a task');
   const t = projects.taskOr404(p, req.params.taskId);
   const before = { title: t.title, assignee: t.assignee, status: t.status, dueDate: t.dueDate, priority: t.priority, milestone: milestoneName(p, t.milestoneId) };
   for (const f of ['title', 'assignee', 'status', 'dueDate', 'priority']) if (req.body[f] !== undefined) t[f] = req.body[f];
@@ -462,6 +510,7 @@ export const updateTask = async (req, res) => {
 /** DELETE /api/projects/:id/tasks/:taskId @type {import('express').RequestHandler} */
 export const removeTask = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'delete a task');
   const t = projects.taskOr404(p, req.params.taskId);
   const title = t.title;
   t.deleteOne();
@@ -498,6 +547,7 @@ export const addRisk = async (req, res) => {
 /** PATCH /api/projects/:id/risks/:riskId @type {import('express').RequestHandler} */
 export const updateRisk = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  if (!progressOnly(req.body, ['status'])) requireManage(p, currentUser(req), 'edit a risk');
   const r = projects.riskOr404(p, req.params.riskId);
   const before = { title: r.title, severity: r.severity, mitigation: r.mitigation, owner: r.owner, status: r.status, milestone: milestoneName(p, r.milestoneId) };
   for (const f of ['title', 'severity', 'mitigation', 'owner', 'status']) if (req.body[f] !== undefined) r[f] = req.body[f];
@@ -520,6 +570,7 @@ export const updateRisk = async (req, res) => {
 /** DELETE /api/projects/:id/risks/:riskId @type {import('express').RequestHandler} */
 export const removeRisk = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'delete a risk');
   const r = projects.riskOr404(p, req.params.riskId);
   const title = r.title;
   r.deleteOne();
@@ -544,6 +595,7 @@ export const addKpi = async (req, res) => {
 /** PATCH /api/projects/:id/kpis/:kpiId @type {import('express').RequestHandler} */
 export const updateKpi = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  if (!progressOnly(req.body, ['current'])) requireManage(p, currentUser(req), 'edit a KPI');
   const k = projects.kpiOr404(p, req.params.kpiId);
   const before = { name: k.name, current: k.current, target: k.target, unit: k.unit };
   for (const f of ['name', 'current', 'target', 'unit']) if (req.body[f] !== undefined) k[f] = req.body[f];
@@ -556,6 +608,7 @@ export const updateKpi = async (req, res) => {
 /** DELETE /api/projects/:id/kpis/:kpiId @type {import('express').RequestHandler} */
 export const removeKpi = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'delete a KPI');
   const k = projects.kpiOr404(p, req.params.kpiId);
   const name = k.name;
   k.deleteOne();
@@ -585,6 +638,7 @@ export const addMember = async (req, res) => {
 /** PATCH /api/projects/:id/team/:memberId @type {import('express').RequestHandler} */
 export const updateMember = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'edit a team member');
   const t = projects.teamMemberOr404(p, req.params.memberId);
   const before = { name: t.name, role: t.role };
   if (req.body.name !== undefined) t.name = req.body.name;
@@ -598,6 +652,7 @@ export const updateMember = async (req, res) => {
 /** DELETE /api/projects/:id/team/:memberId @type {import('express').RequestHandler} */
 export const removeMember = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'remove somebody from the team');
   const t = projects.teamMemberOr404(p, req.params.memberId);
   const name = t.name;
   t.deleteOne();
@@ -620,6 +675,7 @@ export const addExternal = async (req, res) => {
 /** PATCH /api/projects/:id/external/:memberId @type {import('express').RequestHandler} */
 export const updateExternal = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'edit an external collaborator');
   const e = projects.externalOr404(p, req.params.memberId);
   const before = { name: e.name, email: e.email, role: e.role };
   for (const f of ['name', 'email', 'role']) if (req.body[f] !== undefined) e[f] = req.body[f];
@@ -632,6 +688,7 @@ export const updateExternal = async (req, res) => {
 /** DELETE /api/projects/:id/external/:memberId @type {import('express').RequestHandler} */
 export const removeExternal = async (req, res) => {
   const p = await projects.findProjectOr404(req.params.id);
+  requireManage(p, currentUser(req), 'remove an external collaborator');
   const e = projects.externalOr404(p, req.params.memberId);
   const name = e.name;
   e.deleteOne();

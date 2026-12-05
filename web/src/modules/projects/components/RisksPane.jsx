@@ -1,13 +1,21 @@
+import { useState } from 'react';
 import { Box } from '@mui/material';
 import { Btn, EmptyState, Icon } from '../../../components';
 import { tokens, fonts } from '../../../theme/tokens';
 import { MonoNote, TplCatPill } from './Pills';
 import { SEVERITY_ACCENT, SEVERITY_TEXT } from '../utils';
+import RiskModal from '../modals/RiskModal';
 
 const SCORE = { critical: 'A', high: 'B', medium: 'C', low: 'D' };
 
 /** renderRisksPane() — scope pills + .risk-row list */
-export default function RisksPane({ p, actions, scope, setScope }) {
+export default function RisksPane({ p, actions, scope, setScope, canManage = false }) {
+  const [editing, setEditing] = useState(null);
+  const save = (body) => actions.saveRisk(p.id, editing?.risk?.id, body);
+  const del = async () => {
+    const ok = await actions.deleteRisk(p.id, editing.risk.id);
+    if (ok) setEditing(null);
+  };
   const all = p.risks || [];
   const milestoneSpecific = all.filter(r => r.milestoneId);
   const projectWide = all.filter(r => !r.milestoneId);
@@ -19,7 +27,7 @@ export default function RisksPane({ p, actions, scope, setScope }) {
     <>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: '12px', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <MonoNote><strong>{open}</strong> open · <strong>{mitigated}</strong> mitigated · <strong>{milestoneSpecific.length}</strong> milestone-linked · <strong>{projectWide.length}</strong> project-wide</MonoNote>
-        <Btn variant="primary" size="sm" onClick={() => actions.addProjectRisk(p.id)}>+ Add Risk</Btn>
+        {canManage ? <Btn variant="primary" size="sm" onClick={() => setEditing({ risk: null })}>+ Add Risk</Btn> : null}
       </Box>
 
       <Box sx={{ display: 'flex', gap: '6px', mb: '14px', p: '8px 12px', bgcolor: tokens.creamWarm, border: `1px solid ${tokens.line}`, borderRadius: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -48,11 +56,21 @@ export default function RisksPane({ p, actions, scope, setScope }) {
             </Box>
             <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: '6px', alignItems: { xs: 'center', md: 'flex-end' }, gridColumn: { xs: '1 / -1', md: 'auto' }, flexWrap: 'wrap' }}>
               <Btn size="sm" onClick={() => actions.toggleRisk(p.id, r.id)}>{mit ? '↺ Re-open' : '✓ Mark Mitigated'}</Btn>
-              <Btn size="sm" sx={{ fontSize: 10 }} onClick={() => actions.linkRiskToMilestone(p.id, r.id)}>{ms ? '↺ Re-link' : 'Link'}</Btn>
+              {canManage ? (
+                <>
+                  <Btn size="sm" sx={{ fontSize: 10 }} onClick={() => setEditing({ risk: r })}>✎ Edit</Btn>
+                  <Btn size="sm" variant="danger" sx={{ fontSize: 10 }} onClick={() => actions.deleteRisk(p.id, r.id)}>Delete</Btn>
+                </>
+              ) : null}
             </Box>
           </Box>
         );
       }) : <EmptyState icon={<Icon name="warning" />} title="No risks in this view" desc="Try a different scope, or add a risk." />}
+
+      {editing ? (
+        <RiskModal project={p} risk={editing.risk} onClose={() => setEditing(null)} onSave={save}
+          onDelete={editing.risk ? del : undefined} />
+      ) : null}
     </>
   );
 }

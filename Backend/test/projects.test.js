@@ -721,3 +721,166 @@ describe('the takeoff checklist', () => {
     expect(inbox.some((n) => n.text.includes('Cold boxes checked'))).toBe(true);
   });
 });
+
+/**
+ * Who may change a project's contents.
+ *
+ * An admin or the project's owner edits and deletes; everybody else on the project can still move
+ * work along — tick a task done, close a milestone, mitigate a risk — because that is the job.
+ * The split matters: locking the status dropdowns too would make the board read-only for the
+ * people actually doing the work.
+ */
+describe('editing and deleting what a project holds', () => {
+  let pid = '';
+  let owner;    // an ordinary employee who owns the project
+  let bystander; // on the project, but neither admin nor owner
+  let msId = '';
+  let taskId = '';
+  let riskId = '';
+
+  const P = (path = '') => `/api/projects/${pid}${path}`;
+
+  beforeAll(async () => {
+    owner = await createAndLogin(ctx.app, token, { name: 'Rekha Owner', email: 'rekha.owner@trustlab.co.in', role: 'employee', title: 'Lead', department: 'Operations', modules: ['dashboard', 'projects'] });
+    bystander = await createAndLogin(ctx.app, token, { name: 'Imran Member', email: 'imran.member@trustlab.co.in', role: 'employee', title: 'Analyst', department: 'Operations', modules: ['dashboard', 'projects'] });
+  });
+
+  beforeEach(async () => {
+    pid = (await post('/api/projects', { ...base, name: 'Owned by Rekha', owner: 'Rekha Owner' })).body.project.id;
+    msId = (await post(P('/milestones'), { name: 'Dry run complete', dueDate: '2027-01-15', owner: 'Rekha Owner' })).body.project.milestones.at(-1).id;
+    taskId = (await post(P('/tasks'), { title: 'Book the board room', assignee: 'Imran Member' })).body.project.tasks.at(-1).id;
+    riskId = (await post(P('/risks'), { title: 'Courier may miss the cut-off', severity: 'high' })).body.project.risks.at(-1).id;
+  });
+
+  // ---------- the work itself stays open to everybody ----------
+
+  it('lets anyone on the project move work along', async () => {
+    const t = bystander.token;
+    expect((await patch(P(`/tasks/${taskId}`), { status: 'done' }, t)).status).toBe(200);
+    expect((await patch(P(`/milestones/${msId}`), { status: 'done' }, t)).status).toBe(200);
+    expect((await patch(P(`/risks/${riskId}`), { status: 'mitigated' }, t)).status).toBe(200);
+
+    await post(P(`/milestones/${msId}/criteria`), { text: 'All SOPs signed' });
+    expect((await patch(P(`/milestones/${msId}/criteria/0`), { done: true }, t)).status).toBe(200);
+  });
+
+  // ---------- rewriting it does not ----------
+
+  it('refuses to let a bystander rename, re-assign or re-link anything', async () => {
+    const t = bystander.token;
+    const refusals = [
+      [patch(P(`/milestones/${msId}`), { name: 'Renamed by somebody else' }, t), 'milestone'],
+      [patch(P(`/tasks/${taskId}`), { title: 'Renamed task' }, t), 'task'],
+      [patch(P(`/tasks/${taskId}`), { assignee: 'Rekha Owner' }, t), 'task assignee'],
+      [patch(P(`/risks/${riskId}`), { severity: 'low' }, t), 'risk severity'],
+      [patch(P(`/milestones/${msId}/criteria/0`), { text: 'Reworded' }, t), 'criterion text'],
+    ];
+    for (const [req, what] of refusals) {
+      const r = await req;
+      expect(r.status, what).toBe(403);
+      expect(r.body.error.message, what).toMatch(/Only an admin or the project owner/);
+    }
+  });
+
+  it('refuses to let a bystander delete anything', async () => {
+    const t = bystander.token;
+    for (const path of [`/milestones/${msId}`, `/tasks/${taskId}`, `/risks/${riskId}`]) {
+      expect((await del(P(path), t)).status, path).toBe(403);
+    }
+    // And nothing actually went: the project still holds all three.
+    const p = (await get(P())).body.project;
+    expect(p.milestones).toHaveLength(1);
+    expect(p.tasks).toHaveLength(1);
+    expect(p.risks).toHaveLength(1);
+  });
+
+  it('a status change bundled with an edit is still an edit', async () => {
+    // Otherwise 'status' would be a way in: send it alongside the field you actually wanted.
+    const r = await patch(P(`/tasks/${taskId}`), { status: 'done', title: 'Smuggled rename' }, bystander.token);
+    expect(r.status).toBe(403);
+    expect((await get(P())).body.project.tasks[0].title).toBe('Book the board room');
+  });
+
+  // ---------- the owner and the admin ----------
+
+  it('lets the project owner edit and delete', async () => {
+    const t = owner.token;
+    expect((await patch(P(`/milestones/${msId}`), { name: 'Dry run — revised' }, t)).status).toBe(200);
+    expect((await patch(P(`/tasks/${taskId}`), { title: 'Book the board room (AM)' }, t)).status).toBe(200);
+    expect((await del(P(`/risks/${riskId}`), t)).status).toBe(200);
+    expect((await get(P())).body.project.risks).toHaveLength(0);
+  });
+
+  it('lets an admin edit and delete a project they do not own', async () => {
+    expect((await patch(P(`/milestones/${msId}`), { owner: 'Venkata Cherukuri' })).status).toBe(200);
+    expect((await del(P(`/tasks/${taskId}`))).status).toBe(200);
+    expect((await get(P())).body.project.tasks).toHaveLength(0);
+  });
+
+  it('holds the team and the KPI list to the same rule', async () => {
+    const t = bystander.token;
+    const member = (await post(P('/team'), { name: 'Imran Member', role: 'Analyst' })).body.project.team.at(-1);
+    const kpi = (await post(P('/kpis'), { name: 'Dry runs passed', current: 0, target: 6 })).body.project.kpis.at(-1);
+
+    expect((await patch(P(`/team/${member.id}`), { role: 'Project Lead' }, t)).status).toBe(403);
+    expect((await del(P(`/team/${member.id}`), t)).status).toBe(403);
+    expect((await patch(P(`/kpis/${kpi.id}`), { target: 1 }, t)).status).toBe(403);
+    expect((await del(P(`/kpis/${kpi.id}`), t)).status).toBe(403);
+
+    // Reporting the measured number is the work, not a rewrite of the KPI.
+    expect((await patch(P(`/kpis/${kpi.id}`), { current: 3 }, t)).status).toBe(200);
+  });
+});
+
+describe('a milestone runs between two dates', () => {
+  let pid = '';
+  beforeEach(async () => { pid = (await make({ name: 'Dated milestones' })).id; });
+  const M = (path = '') => `/api/projects/${pid}/milestones${path}`;
+
+  it('keeps a start date alongside the due date', async () => {
+    const r = await post(M(), { name: 'Dry run', startDate: '2027-01-05', dueDate: '2027-01-15' });
+    expect(r.status).toBe(201);
+    expect(r.body.project.milestones.at(-1)).toMatchObject({ name: 'Dry run', startDate: '2027-01-05', dueDate: '2027-01-15' });
+  });
+
+  it('starts blank when no start date is given, rather than guessing one', async () => {
+    const r = await post(M(), { name: 'Undated', dueDate: '2027-01-15' });
+    expect(r.body.project.milestones.at(-1).startDate).toBe('');
+  });
+
+  it('refuses a due date before the start date', async () => {
+    const r = await post(M(), { name: 'Backwards', startDate: '2027-02-01', dueDate: '2027-01-15' });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toMatch(/due date must be on or after the start date/i);
+  });
+
+  it('refuses a start date moved past the due date already saved', async () => {
+    // The pair has to be checked against what the milestone ends up with, not only what was sent.
+    const id = (await post(M(), { name: 'Dry run', startDate: '2027-01-05', dueDate: '2027-01-15' })).body.project.milestones.at(-1).id;
+    const r = await patch(M(`/${id}`), { startDate: '2027-03-01' });
+    expect(r.status).toBe(400);
+    expect((await get(`/api/projects/${pid}`)).body.project.milestones.at(-1).startDate).toBe('2027-01-05');
+  });
+
+  it('records a changed start date in the activity trail', async () => {
+    const id = (await post(M(), { name: 'Dry run', startDate: '2027-01-05', dueDate: '2027-01-15' })).body.project.milestones.at(-1).id;
+    await patch(M(`/${id}`), { startDate: '2027-01-07' });
+    const line = (await get(`/api/projects/${pid}`)).body.project.activity.map((a) => a.action ?? '').join(' | ');
+    expect(line).toMatch(/2027-01-05.*2027-01-07|startDate/i);
+  });
+});
+
+describe('editing the project itself', () => {
+  it('is for an admin or the owner, like everything inside it', async () => {
+    const outsider = await createAndLogin(ctx.app, token, { name: 'Nikhil Outside', email: 'nikhil.outside@trustlab.co.in', role: 'employee', modules: ['dashboard', 'projects'] });
+    const p = await make({ name: 'Owned elsewhere', owner: 'Venkata Cherukuri' });
+
+    const r = await patch(`/api/projects/${p.id}`, { name: 'Renamed by a bystander' }, outsider.token);
+    expect(r.status).toBe(403);
+    expect(r.body.error.message).toMatch(/Only an admin or the project owner/);
+    expect((await get(`/api/projects/${p.id}`)).body.project.name).toBe('Owned elsewhere');
+
+    // The admin still can.
+    expect((await patch(`/api/projects/${p.id}`, { name: 'Renamed properly' })).status).toBe(200);
+  });
+});

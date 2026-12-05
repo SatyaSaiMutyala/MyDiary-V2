@@ -19,6 +19,7 @@ import TasksPane from './components/TasksPane';
 import TeamPane from './components/TeamPane';
 import KpisPane from './components/KpisPane';
 import RisksPane from './components/RisksPane';
+import { useCanManage } from './permissions';
 import ActivityPane from './components/ActivityPane';
 import ProjectWizardModal from './modals/ProjectWizardModal';
 import { useDialog } from '../../components/Dialogs';
@@ -30,6 +31,9 @@ export default function ProjectDetailPage() {
   const navigate = useNavigate();
   const { data: p, error, isLoading } = useGetProjectQuery(id);
   const actions = useProjectActions(p);
+  // Who may edit and delete what this project holds — an admin or its owner. The server checks the
+  // same thing on every write, so this only decides which buttons are on screen.
+  const canManage = useCanManage(p);
 
   const [tab, setTab] = useState('overview');          // CURRENT_PROJECT_TAB
   const [tasksGroupBy, setTasksGroupBy] = useState('status'); // TASKS_GROUP_BY
@@ -117,11 +121,11 @@ export default function ProjectDetailPage() {
       {tab === 'overview' && <OverviewPane p={p} />}
       {tab === 'gantt' && <GanttPane p={p} actions={actions} zoom={ganttZoom} setZoom={setGanttZoom} />}
       {tab === 'readiness' && <ReadinessPane p={p} />}
-      {tab === 'milestones' && <MilestonesPane p={p} actions={actions} />}
-      {tab === 'tasks' && <TasksPane p={p} actions={actions} groupBy={tasksGroupBy} setGroupBy={setTasksGroupBy} />}
-      {tab === 'team' && <TeamPane p={p} actions={actions} />}
-      {tab === 'kpis' && <KpisPane p={p} actions={actions} />}
-      {tab === 'risks' && <RisksPane p={p} actions={actions} scope={risksScope} setScope={setRisksScope} />}
+      {tab === 'milestones' && <MilestonesPane p={p} actions={actions} canManage={canManage} />}
+      {tab === 'tasks' && <TasksPane p={p} actions={actions} groupBy={tasksGroupBy} setGroupBy={setTasksGroupBy} canManage={canManage} />}
+      {tab === 'team' && <TeamPane p={p} actions={actions} canManage={canManage} />}
+      {tab === 'kpis' && <KpisPane p={p} actions={actions} canManage={canManage} />}
+      {tab === 'risks' && <RisksPane p={p} actions={actions} scope={risksScope} setScope={setRisksScope} canManage={canManage} />}
       {tab === 'activity' && <ActivityPane p={p} actions={actions} />}
 
       {/* footer bar */}
@@ -129,7 +133,7 @@ export default function ProjectDetailPage() {
         <Box sx={{ fontSize: 11, color: tokens.slate, fontFamily: fonts.mono, letterSpacing: '0.04em' }}>Last updated {dayOf(p.updatedAt)} · Created {dayOf(p.createdAt)}</Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Btn size="sm" onClick={() => navigate('/projects')}>← Back to Portfolio</Btn>
-          <Btn size="sm" onClick={() => setWizDraft(JSON.parse(JSON.stringify(p)))}>✎ Edit Project</Btn>
+          {canManage ? <Btn size="sm" onClick={() => setWizDraft(JSON.parse(JSON.stringify(p)))}>✎ Edit Project</Btn> : null}
           <Btn size="sm" onClick={() => dlg.alert('Export project report — PDF summary with all sections, timeline chart, and team view.')}><Icon name="share" />Export Report</Btn>
         </Box>
       </Box>

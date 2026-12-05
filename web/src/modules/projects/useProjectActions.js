@@ -11,11 +11,12 @@ import { useDialog } from '../../components/Dialogs';
 import {
   useAddCriterionMutation, useAddExternalMutation, useAddKpiMutation, useAddMemberMutation, useAddMilestoneMutation,
   useAddProjectCommentMutation, useAddProjectRiskMutation, useAddProjectTaskMutation, useDuplicateProjectMutation,
-  useRemoveProjectMutation, useUpdateCriterionMutation, useUpdateMilestoneMutation, useUpdateProjectRiskMutation,
-  useUpdateProjectTaskMutation,
+  useRemoveCriterionMutation, useRemoveExternalMutation, useRemoveKpiMutation, useRemoveMemberMutation,
+  useRemoveMilestoneMutation, useRemoveProjectMutation, useRemoveProjectRiskMutation, useRemoveProjectTaskMutation,
+  useUpdateCriterionMutation, useUpdateExternalMutation, useUpdateKpiMutation, useUpdateMemberMutation,
+  useUpdateMilestoneMutation, useUpdateProjectRiskMutation, useUpdateProjectTaskMutation,
 } from '../../store/api/projectsApi';
-import { today, toISO} from '../../utils/dates';
-import { sortedMilestones } from './utils';
+
 
 /**
  * @param {object} [project] the project the panes are showing — the prompts read their menus off it.
@@ -38,6 +39,16 @@ export default function useProjectActions(project) {
   const [addMember] = useAddMemberMutation();
   const [addExternal] = useAddExternalMutation();
   const [addComment] = useAddProjectCommentMutation();
+  const [updateKpi] = useUpdateKpiMutation();
+  const [updateMember] = useUpdateMemberMutation();
+  const [updateExternal] = useUpdateExternalMutation();
+  const [removeMilestone] = useRemoveMilestoneMutation();
+  const [removeCriterion] = useRemoveCriterionMutation();
+  const [removeTask] = useRemoveProjectTaskMutation();
+  const [removeRisk] = useRemoveProjectRiskMutation();
+  const [removeKpi] = useRemoveKpiMutation();
+  const [removeMember] = useRemoveMemberMutation();
+  const [removeExternal] = useRemoveExternalMutation();
   const [duplicate] = useDuplicateProjectMutation();
   const [remove] = useRemoveProjectMutation();
 
@@ -55,18 +66,6 @@ export default function useProjectActions(project) {
   const milestoneOf = (mid) => (project?.milestones || []).find((m) => m.id === mid);
   const riskOf = (rid) => (project?.risks || []).find((r) => r.id === rid);
 
-  /** The prototype's "pick a milestone by number" prompt. Returns undefined when cancelled. */
-  const pickMilestone = async (promptText, preset) => {
-    const sorted = sortedMilestones(project || {});
-    if (!sorted.length) return null;
-    const menu = sorted.map((m, i) => `${i + 1}. ${m.name}`).join('\n');
-    const ans = await dlg.prompt(`${promptText}\n\n${menu}\n0. None (project-wide)`, preset ?? '');
-    if (ans === null) return undefined;
-    if (ans.trim() === '' || ans.trim() === '0') return null;
-    const idx = Number.parseInt(ans.trim(), 10) - 1;
-    return idx >= 0 && idx < sorted.length ? sorted[idx].id : null;
-  };
-
   return {
     toggleMilestone(pid, mid) {
       const m = milestoneOf(mid);
@@ -76,75 +75,55 @@ export default function useProjectActions(project) {
     updateMilestoneStatus(pid, mid, s) {
       return run(updateMilestone, { id: pid, milestoneId: mid, status: s });
     },
-    async addMilestone(pid) {
-      const name = await dlg.prompt('Milestone name:');
-      if (!name) return;
-      const due = await dlg.prompt('Due date (YYYY-MM-DD):', toISO(new Date(today().getTime() + 30 * 86400000)));
-      if (!due) return;
-      const owner = await dlg.prompt('Owner:', me);
-      if (owner === null) return;
-      return run(addMilestone, { id: pid, name, dueDate: due, owner: owner.trim() || me });
+    /**
+     * Everything below is driven by a modal rather than a chain of typed prompts, so a date is
+     * picked from a calendar instead of spelled out, and a person is chosen from the staff list
+     * instead of typed into a box where a misspelling reaches nobody.
+     *
+     * Each returns true when it saved, so the modal knows whether to close or stay open with the
+     * server's own message on screen.
+     */
+    saveMilestone(pid, milestoneId, body) {
+      return milestoneId
+        ? run(updateMilestone, { id: pid, milestoneId, ...body })
+        : run(addMilestone, { id: pid, ...body, owner: body.owner || me });
+    },
+    async deleteMilestone(pid, mid) {
+      const m = milestoneOf(mid);
+      if (!m) return false;
+      // Said plainly, because the tasks and risks under it do not go with it.
+      if (!(await dlg.confirm(`Delete the milestone "${m.name}"?\n\nIts tasks and risks stay on the project as project-level work. This cannot be undone.`))) return false;
+      return run(removeMilestone, { id: pid, milestoneId: mid });
     },
     updateTaskStatus(pid, tid, s) {
       return run(updateTask, { id: pid, taskId: tid, status: s });
     },
-    async addProjectTask(pid, presetMilestoneId) {
-      const title = await dlg.prompt('Task title:');
-      if (!title) return;
-      const assigneeIn = await dlg.prompt('Assignee:', me);
-      if (assigneeIn === null) return;
-      const assignee = assigneeIn.trim() || me;
-      const due = await dlg.prompt('Due date (YYYY-MM-DD):', toISO(new Date(today().getTime() + 14 * 86400000)));
-      if (due === null) return;
-      const priorityIn = await dlg.prompt('Priority (low / medium / high / critical):', 'medium');
-      if (priorityIn === null) return;
-      const priority = (priorityIn.trim() || 'medium').toLowerCase();
-
-      let milestoneId = presetMilestoneId !== undefined ? presetMilestoneId : null;
-      if (presetMilestoneId === undefined && (project?.milestones || []).length > 0) {
-        const picked = await pickMilestone('Link to milestone? (enter number, or blank for none)');
-        if (picked === undefined) return;
-        milestoneId = picked;
-      }
-      return run(addTask, { id: pid, title, assignee, dueDate: due || '', priority, milestoneId });
+    saveTask(pid, taskId, body) {
+      return taskId
+        ? run(updateTask, { id: pid, taskId, ...body })
+        : run(addTask, { id: pid, ...body, assignee: body.assignee || me });
+    },
+    async deleteTask(pid, tid) {
+      const t = (project?.tasks || []).find((x) => x.id === tid);
+      if (!t) return false;
+      if (!(await dlg.confirm(`Delete the task "${t.title}"? This cannot be undone.`))) return false;
+      return run(removeTask, { id: pid, taskId: tid });
     },
     toggleRisk(pid, rid) {
       const r = riskOf(rid);
       if (!r) return;
       return run(updateRisk, { id: pid, riskId: rid, status: r.status === 'mitigated' ? 'open' : 'mitigated' });
     },
-    async addProjectRisk(pid) {
-      const title = await dlg.prompt('Risk title (what could go wrong?):');
-      if (!title) return;
-      const severityIn = await dlg.prompt('Severity (low / medium / high / critical):', 'medium');
-      if (severityIn === null) return;
-      const severity = (severityIn.trim() || 'medium').toLowerCase();
-      const mitigation = await dlg.prompt('Mitigation plan:', '');
-      if (mitigation === null) return;
-      const ownerIn = await dlg.prompt('Risk owner:', me);
-      if (ownerIn === null) return;
-      const owner = ownerIn.trim() || me;
-
-      let milestoneId = null;
-      if ((project?.milestones || []).length > 0) {
-        const picked = await pickMilestone('Link this risk to a milestone? (enter number, or blank for none)');
-        if (picked === undefined) return;
-        milestoneId = picked;
-      }
-      return run(addRisk, { id: pid, title, severity, mitigation: mitigation.trim(), owner, milestoneId });
+    saveRisk(pid, riskId, body) {
+      return riskId
+        ? run(updateRisk, { id: pid, riskId, ...body })
+        : run(addRisk, { id: pid, ...body, owner: body.owner || me });
     },
-    async linkRiskToMilestone(pid, rid) {
+    async deleteRisk(pid, rid) {
       const r = riskOf(rid);
-      if (!r) return;
-      if ((project?.milestones || []).length === 0) {
-        await dlg.alert('No milestones to link to. Add a milestone first.');
-        return;
-      }
-      const sorted = sortedMilestones(project);
-      const preset = r.milestoneId ? String(sorted.findIndex((m) => m.id === r.milestoneId) + 1) : '';
-      const picked = await pickMilestone('Link to which milestone?', preset);
-      if (picked === undefined) return;
-      return run(updateRisk, { id: pid, riskId: rid, milestoneId: picked });
+      if (!r) return false;
+      if (!(await dlg.confirm(`Delete the risk "${r.title}"? This cannot be undone.`))) return false;
+      return run(removeRisk, { id: pid, riskId: rid });
     },
     toggleAcceptanceCriterion(pid, mid, idx) {
       const m = milestoneOf(mid);
@@ -158,45 +137,49 @@ export default function useProjectActions(project) {
       if (!txt || !txt.trim()) return;
       return run(addCriterion, { id: pid, milestoneId: mid, text: txt.trim() });
     },
+    async editAcceptanceCriterion(pid, mid, idx) {
+      const m = milestoneOf(mid);
+      const c = m && (m.acceptanceCriteria || [])[idx];
+      if (!c) return false;
+      const txt = await dlg.prompt('Acceptance criterion:', c.text);
+      if (txt === null || !txt.trim()) return false;
+      return run(updateCriterion, { id: pid, milestoneId: mid, index: idx, text: txt.trim() });
+    },
+    async deleteAcceptanceCriterion(pid, mid, idx) {
+      const m = milestoneOf(mid);
+      const c = m && (m.acceptanceCriteria || [])[idx];
+      if (!c) return false;
+      if (!(await dlg.confirm(`Remove the acceptance criterion "${c.text}"?`))) return false;
+      return run(removeCriterion, { id: pid, milestoneId: mid, index: idx });
+    },
     async addProjComment(pid, txt) {
       const t = (txt || '').trim();
       if (!t) return false;
       return run(addComment, { id: pid, text: t });
     },
     /** KPIs pane — the prototype only promised this dialog; it now writes through the KPI endpoint. */
-    async addKpi(pid) {
-      const name = await dlg.prompt('KPI name (e.g. SOPs reviewed):');
-      if (!name || !name.trim()) return;
-      const currentIn = await dlg.prompt('Current value:', '0');
-      if (currentIn === null) return;
-      const targetIn = await dlg.prompt('Target value:', '100');
-      if (targetIn === null) return;
-      const unit = await dlg.prompt('Unit (%, days, blank for none):', '');
-      if (unit === null) return;
-      const current = Number.parseFloat(currentIn.trim() || '0');
-      const target = Number.parseFloat(targetIn.trim() || '100');
-      if (Number.isNaN(current) || Number.isNaN(target)) {
-        await dlg.alert('Current and target must be numbers.');
-        return;
-      }
-      return run(addKpi, { id: pid, name: name.trim(), current, target, unit: unit.trim() });
+    saveKpi(pid, kpiId, body) {
+      return kpiId ? run(updateKpi, { id: pid, kpiId, ...body }) : run(addKpi, { id: pid, ...body });
     },
-    /** Team pane — same idea for the two "+ Invite" links. */
-    async inviteMember(pid) {
-      const name = await dlg.prompt('TDPL member name:');
-      if (!name || !name.trim()) return;
-      const role = await dlg.prompt('Role on this project (e.g. Project Lead, Analyst):', '');
-      if (role === null) return;
-      return run(addMember, { id: pid, name: name.trim(), role });
+    async deleteKpi(pid, kid) {
+      const k = (project?.kpis || []).find((x) => x.id === kid);
+      if (!k) return false;
+      if (!(await dlg.confirm(`Delete the KPI "${k.name}"? This cannot be undone.`))) return false;
+      return run(removeKpi, { id: pid, kpiId: kid });
     },
-    async inviteExternal(pid) {
-      const name = await dlg.prompt('External collaborator name:');
-      if (!name || !name.trim()) return;
-      const email = await dlg.prompt('Email:', '');
-      if (email === null) return;
-      const role = await dlg.prompt('Role / organisation:', '');
-      if (role === null) return;
-      return run(addExternal, { id: pid, name: name.trim(), email, role });
+    saveMember(pid, memberId, body) {
+      return memberId ? run(updateMember, { id: pid, memberId, ...body }) : run(addMember, { id: pid, ...body });
+    },
+    async deleteMember(pid, memberId, name) {
+      if (!(await dlg.confirm(`Take ${name} off this project's team?`))) return false;
+      return run(removeMember, { id: pid, memberId });
+    },
+    saveExternal(pid, memberId, body) {
+      return memberId ? run(updateExternal, { id: pid, memberId, ...body }) : run(addExternal, { id: pid, ...body });
+    },
+    async deleteExternal(pid, memberId, name) {
+      if (!(await dlg.confirm(`Remove ${name} from this project's external collaborators?`))) return false;
+      return run(removeExternal, { id: pid, memberId });
     },
     async duplicateProject(p) {
       if (!p) return false;

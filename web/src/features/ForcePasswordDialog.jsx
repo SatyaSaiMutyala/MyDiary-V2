@@ -67,8 +67,10 @@ export default function ForcePasswordDialog() {
   };
 
   return (
-    // No onClose: Escape and a click outside do nothing, which is the point.
-    <Modal open disableEscapeKeyDown sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}
+    // No onClose: Escape and a click outside do nothing, which is the point. MUI 9's Modal no
+    // longer takes `disableEscapeKeyDown` — it was passed straight to the <div> and logged an error
+    // on every render — and without an onClose there is nothing for Escape to call anyway.
+    <Modal open sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}
       slotProps={{ backdrop: { sx: { bgcolor: 'rgba(16,21,28,.75)', backdropFilter: 'blur(5px)' } } }}>
       <Box sx={{ bgcolor: tokens.card, borderRadius: '14px', boxShadow: '0 24px 60px rgba(16,21,28,.45)', width: 460, maxWidth: '100%', outline: 'none', overflow: 'hidden' }}>
         <Box sx={{ p: '18px 22px', background: `linear-gradient(135deg, ${tokens.greenDeep}, ${tokens.tealDark})`, color: '#fff', display: 'flex', alignItems: 'center', gap: 1.5 }}>

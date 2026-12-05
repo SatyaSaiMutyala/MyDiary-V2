@@ -33,7 +33,8 @@ function Recipient({ name, bg, email, missing, right }) {
 export default function DetailCirculateModal({ open, m, onClose, onConfirm, onAddEmail, sending = false }) {
   const { data, isLoading } = useCirculationPreviewQuery(m?.id, { skip: !open || !m?.id });
   const [testEmail, { isLoading: testing }] = useTestMinutesEmailMutation();
-  const [tested, setTested] = useState('');
+  // `ok` as well as the words: a refusal painted in the same teal as a success reads as a success.
+  const [tested, setTested] = useState(/** @type {{ ok: boolean, msg: string } | null} */(null));
   if (!m) return null;
 
   const to = data?.to ?? [];
@@ -128,10 +129,16 @@ export default function DetailCirculateModal({ open, m, onClose, onConfirm, onAd
             <Btn size="sm" disabled={testing} onClick={async () => {
               try {
                 const r = await testEmail(m.id).unwrap();
-                setTested(r.sent?.length ? 'Sent to you — check your inbox.' : (r.failed?.[0]?.reason ?? 'It did not send.'));
-              } catch { setTested('It did not send.'); }
+                setTested(r.sent?.length
+                  ? { ok: true, msg: 'Sent to you — check your inbox (and Spam).' }
+                  : { ok: false, msg: r.failed?.[0]?.reason ?? 'It did not send.' });
+              } catch (err) { setTested({ ok: false, msg: err?.data?.error?.message ?? 'It did not send.' }); }
             }}>{testing ? 'Sending…' : 'Send me a test first'}</Btn>
-            {tested ? <Box component="span" sx={{ fontSize: 11.5, color: tokens.tealDark, fontWeight: 700 }}>{tested}</Box> : null}
+            {tested ? (
+              <Box component="span" sx={{ fontSize: 11.5, fontWeight: 700, color: tested.ok ? tokens.tealDark : '#991B1B' }}>
+                {tested.ok ? '✓ ' : '⚠ '}{tested.msg}
+              </Box>
+            ) : null}
           </Box>
         )}
       </Box>
