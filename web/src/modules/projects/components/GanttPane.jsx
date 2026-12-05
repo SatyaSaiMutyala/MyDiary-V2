@@ -58,7 +58,10 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
   }
   const allDays = months.flatMap(m => m.days);
 
-  const milestones = (p.milestones || []).slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // Earliest first by when work on it begins, and where two begin together, the one due first.
+  // With no start dates this is the old order — by due date — so nothing moves on older projects.
+  const msKey = (m) => (m.startDate || m.dueDate || '') + '|' + (m.dueDate || '');
+  const milestones = (p.milestones || []).slice().sort((a, b) => msKey(a).localeCompare(msKey(b)));
   const tasks = (p.tasks || []).slice().sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
 
   // ---- left column rows ----
@@ -114,7 +117,11 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
     rightRows.push(sectionRow('s-m'));
     let prevEnd = p.startDate;
     milestones.forEach((m, idx) => {
-      const barStart = parseDate(prevEnd);
+      // A milestone that carries its own start date is drawn over the weeks it really runs, so two
+      // that happen side by side show as two bars over the same columns — the whole point of a chart
+      // like this. Only when no start date was given do we fall back to the old chain (each begins
+      // where the one before it ended), because that is all the dates allow us to say.
+      const barStart = parseDate(m.startDate || prevEnd);
       const barEnd = parseDate(m.dueDate);
       const leftPx = Math.max(0, Math.round((barStart - rangeStart) / 86400000) * pxPerDay);
       const widthPx = Math.max(pxPerDay * 1.5, Math.round((barEnd - barStart) / 86400000 + 1) * pxPerDay);
@@ -129,7 +136,7 @@ export default function GanttPane({ p, actions, zoom, setZoom }) {
           <Bar left={leftPx} width={widthPx} kind={kind} onClick={() => actions.updateMilestoneStatus(p.id, m.id, m.status === 'done' ? 'todo' : 'done')}>
             {widthPx > 80 ? (idx + 1) + '. ' + (m.name.length > maxChars ? m.name.slice(0, maxChars) + '…' : m.name) : (idx + 1)}
           </Bar>
-          <Box onClick={() => dlg.alert(`Milestone: ${m.name}\nDue: ${m.dueDate}\nOwner: ${m.owner}\nStatus: ${m.status}`)} sx={{ position: 'absolute', top: 10, left: diamondLeft, width: 22, height: 22, bgcolor: DIAMOND[dk], transform: 'rotate(45deg)', zIndex: 12, cursor: 'pointer', border: '2px solid #fff', boxShadow: '0 2px 6px rgba(0,0,0,0.2)', ml: '-11px', boxSizing: 'border-box', '&::before': { content: '""', position: 'absolute', inset: 3, bgcolor: '#fff', opacity: 0.4, borderRadius: '2px' } }} />
+          <Box onClick={() => dlg.alert(`Milestone: ${m.name}\n${m.startDate ? `Starts: ${m.startDate}\n` : ''}Due: ${m.dueDate}\nOwner: ${m.owner}\nStatus: ${m.status}`)} sx={{ position: 'absolute', top: 10, left: diamondLeft, width: 22, height: 22, bgcolor: DIAMOND[dk], transform: 'rotate(45deg)', zIndex: 12, cursor: 'pointer', border: '2px solid #fff', boxShadow: '0 2px 6px rgba(0,0,0,0.2)', ml: '-11px', boxSizing: 'border-box', '&::before': { content: '""', position: 'absolute', inset: 3, bgcolor: '#fff', opacity: 0.4, borderRadius: '2px' } }} />
         </Box>
       );
       prevEnd = m.dueDate;
