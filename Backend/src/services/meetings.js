@@ -2,11 +2,14 @@ import mongoose from 'mongoose';
 import { ActionItem, serializeAction } from '../models/ActionItem.js';
 import { Decision } from '../models/Decision.js';
 import { Meeting, PRESENCE, serializeMeeting } from '../models/Meeting.js';
+import { User } from '../models/User.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { listResponse, pickFields } from '../utils/paginate.js';
 import { createAction } from './actionItems.js';
 import { createDecision } from './decisions.js';
 import { notify } from './notifications.js';
+import { mailEnabled, sendToEach } from './mail.js';
+import { buildMinutesEmail } from './minutesEmail.js';
 import { nameClause, plusDays, sameName, short } from './people.js';
 import { html } from '../utils/html.js';
 
@@ -366,18 +369,109 @@ export function circulationSummary(m) {
   return { total: m.attendees.length + withEmail.length, internal: m.attendees.length, externalWithEmail: withEmail, externalWithoutEmail: withoutEmail };
 }
 
-/** Marks the minutes circulated and notifies every internal attendee. @param {any} m */
-export async function circulateMinutes(m) {
-  const summary = circulationSummary(m);
-  m.minutesCirculatedAt = new Date();
-  await m.save();
-  await notify({
-    userNames: m.attendees,
-    type: 'minutes',
-    icon: '📧',
-    text: html`<strong>Minutes circulated:</strong> "${m.title}" sent to ${summary.total} recipient${summary.total === 1 ? '' : 's'} via email + MyDiary.`,
-  });
-  return summary;
+/**
+ * Who the minutes can actually be emailed to.
+ *
+ * Internal attendees are stored as names — "N. Sharma (CFO)" — so the address has to come from
+ * their account. The web used to guess it from the name, which produced a plausible address that
+ * may belong to nobody; a guess is worse than a gap, because a gap is visible.
+ *
+ * External guests carry their own email on the meeting, which is the only place it exists.
+ *
+ * @param {any} m
+ * @returns {Promise<{ to: { name: string, email: string, kind: 'internal'|'external' }[], noEmail: { name: string, kind: 'internal'|'external' }[] }>}
+ */
+export async function circulationRecipients(m) {
+  const to = [];
+  const noEmail = [];
+
+  const names = [...new Set((m.attendees ?? []).filter(Boolean))];
+  if (names.length) {
+    const users = await User.find({ $or: names.map((n) => nameClause('name', n)) }).select('name email status');
+    for (const n of names) {
+      const u = users.find((x) => sameName(x.name, n));
+      // An account that has been switched off should stop receiving the company's minutes.
+      if (u?.email && u.status === 'active') to.push({ name: u.name, email: u.email, kind: 'internal' });
+      else noEmail.push({ name: n, kind: 'internal' });
+    }
+  }
+
+  for (const e of m.external ?? []) {
+    if (e.email) to.push({ name: e.name, email: e.email, kind: 'external' });
+    else noEmail.push({ name: e.name, kind: 'external' });
+  }
+  return { to, noEmail };
+}
+
+/**
+ * Sends the minutes to a given list and nothing else — no stamp, no notifications.
+ *
+ * Behind the "send me a test" button: somebody circulating minutes to a customer wants to see what
+ * lands before twenty people get it, and there is no other way to look at the real message.
+ *
+ * @param {any} m @param {any} me @param {{ name: string, email: string }[]} to
+ */
+export async function sendMinutesTo(m, me, to, { test = false } = {}) {
+  const withActions = await actionsByMeeting([m._id]);
+  const forEmail = { ...m.toObject(), _id: m._id, actions: withActions.get(m._id.toString()) ?? [] };
+  const built = buildMinutesEmail(forEmail, me, { test });
+  const { sent, failed } = await sendToEach({ to, subject: built.subject, html: built.html, text: built.text });
+  return { emailEnabled: mailEnabled(), sent, failed, subject: built.subject };
+}
+
+/**
+ * Emails the minutes, then records that it happened.
+ *
+ * The stamp is written only once something has actually gone out. Marking a meeting "circulated"
+ * when every address failed is the kind of lie that is found out a week later, by which time
+ * nobody can tell whether the minutes were sent or not.
+ *
+ * @param {any} m @param {any} me the person circulating
+ */
+export async function circulateMinutes(m, me) {
+  const { to, noEmail } = await circulationRecipients(m);
+  const withActions = await actionsByMeeting([m._id]);
+  // A plain object, not a cloned document: assigning onto a Mongoose prototype runs its setters
+  // without the internal state behind them, which throws. The email only needs the values.
+  const forEmail = { ...m.toObject(), _id: m._id, actions: withActions.get(m._id.toString()) ?? [] };
+
+  // Two versions of the same minutes: colleagues get a link into MyDiary, guests do not, because
+  // a button to a system they cannot sign into is worse than no button.
+  const sent = [];
+  const failed = [];
+  for (const external of [false, true]) {
+    const group = to.filter((r) => (r.kind === 'external') === external);
+    if (!group.length) continue;
+    const built = buildMinutesEmail(forEmail, me, { external });
+    const r = await sendToEach({ to: group, subject: built.subject, html: built.html, text: built.text });
+    sent.push(...r.sent);
+    failed.push(...r.failed);
+  }
+
+  if (sent.length) {
+    m.minutesCirculatedAt = new Date();
+    await m.save();
+  }
+
+  // Only the people it reached are told, and only about what happened.
+  const reached = to.filter((r) => sent.includes(r.email) && r.kind === 'internal').map((r) => r.name);
+  if (reached.length) {
+    await notify({
+      userNames: reached,
+      type: 'minutes',
+      icon: '📧',
+      text: html`<strong>Minutes circulated:</strong> "${m.title}" — ${me?.name ?? 'somebody'} has emailed you the minutes.`,
+    });
+  }
+
+  return {
+    ...circulationSummary(m),
+    emailEnabled: mailEnabled(),
+    sent: to.filter((r) => sent.includes(r.email)).map((r) => ({ name: r.name, email: r.email, kind: r.kind })),
+    failed: failed.map((f) => ({ ...f, name: to.find((r) => r.email === f.email)?.name ?? f.email })),
+    noEmail,
+    circulatedAt: m.minutesCirculatedAt,
+  };
 }
 
 /** @param {any} m */

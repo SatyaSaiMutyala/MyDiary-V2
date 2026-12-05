@@ -177,12 +177,17 @@ describe('minutes', () => {
     const fin = await post(`/api/meetings/${m.id}/minutes/finalise`);
     expect(fin.body.meeting.minutesFinalised).toBe(true);
 
+    // No MAIL_HOST in the test environment, which is the point: nothing is sent, nothing is
+    // claimed, and the meeting is NOT marked circulated. Marking it would be a lie found out a
+    // week later, when nobody can tell whether the minutes went or not.
     const circ = await post(`/api/meetings/${m.id}/minutes/circulate`);
     expect(circ.status).toBe(200);
-    expect(circ.body.recipients).toMatchObject({ internal: 2, total: 3 });
+    expect(circ.body.recipients.emailEnabled).toBe(false);
+    expect(circ.body.recipients.sent).toEqual([]);
+    expect(circ.body.meeting.minutesCirculatedAt).toBeNull();
+    // It still says exactly who it would have reached, and who it could not.
     expect(circ.body.recipients.externalWithEmail).toEqual(['Priya Menon']);
-    expect(circ.body.recipients.externalWithoutEmail).toEqual(['No Email Person']);
-    expect(circ.body.meeting.minutesCirculatedAt).toBeTruthy();
+    expect(circ.body.recipients.noEmail.map((r) => r.name)).toContain('No Email Person');
 
     expect((await post(`/api/meetings/${m.id}/minutes/reopen`)).body.meeting.minutesFinalised).toBe(false);
   });

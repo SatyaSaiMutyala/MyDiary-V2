@@ -63,7 +63,7 @@ export default function StandaloneTaskModal({ open, onClose, onSubmit, me, task 
       </Box>
       {/* Both columns use the same control height so their boxes line up, and the note below only
           ever grows the left one. */}
-      <Grid container spacing={1.5} alignItems="flex-start" sx={{ mb: '14px' }}>
+      <Grid container spacing={1.5} sx={{ alignItems: 'flex-start', mb: '14px' }}>
         <Grid size={{ xs: 12, sm: 6 }}>
           <Box component="label" sx={labelSx}>Allocate To</Box>
           <Box sx={{ mt: '6px' }}>

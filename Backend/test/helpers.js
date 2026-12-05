@@ -10,6 +10,27 @@ process.env.SEED_PASSWORD = 'mydiary123';
 
 export const ADMIN = { email: 'venkata.cherukuri@trustlab.co.in', password: 'mydiary123' };
 
+/**
+ * An ISO date a given number of days from today, in the machine's own timezone.
+ *
+ * A deadline that has to be in the future cannot be written down: these tests were written with
+ * dates like '2026-11-28', which were ahead at the time and have since gone past, so items that
+ * were meant to be open started counting as overdue and the suite began failing on a calendar
+ * change rather than a code change.
+ *
+ * @param {number} n days ahead; negative for the past
+ */
+export const inDays = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** A deadline comfortably ahead, for anything that must read as still open. */
+export const SOON = inDays(14);
+/** A second future deadline, for when a test edits one date into another. */
+export const LATER = inDays(21);
+
 /** @param {string} t */
 export const auth = (t) => ({ Authorization: `Bearer ${t}` });
 

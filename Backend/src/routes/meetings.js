@@ -22,7 +22,9 @@ meetingsRouter.post('/:id/duplicate', meetings.duplicate);
 meetingsRouter.put('/:id/minutes', validateBody(meetings.minutesSchema), meetings.putMinutes);
 meetingsRouter.post('/:id/minutes/finalise', meetings.finaliseMinutes);
 meetingsRouter.post('/:id/minutes/reopen', meetings.reopenMinutes);
+meetingsRouter.get('/:id/circulation', meetings.circulationPreview);
 meetingsRouter.post('/:id/minutes/circulate', meetings.circulateMinutes);
+meetingsRouter.post('/:id/minutes/test-email', meetings.testMinutesEmail);
 
 // Attendee presence and the parking lot
 meetingsRouter.patch('/:id/presence', validateBody(meetings.presenceSchema), meetings.patchPresence);

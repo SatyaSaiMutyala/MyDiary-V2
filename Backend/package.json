@@ -2,7 +2,7 @@
   "name": "mydiary-v2-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "MyDiary V2 API \u2014 Node 20, Express",
+  "description": "MyDiary V2 API — Node 20, Express",
   "type": "module",
   "main": "src/index.js",
   "engines": {
@@ -26,6 +26,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.3",
     "morgan": "^1.12.1",
+    "nodemailer": "^10.6.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

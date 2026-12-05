@@ -73,6 +73,15 @@ export const meetingsApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `/meetings/${id}/minutes/circulate`, method: 'POST' }),
       invalidatesTags: (_r, _e, id) => touches(id, NOTIFS),
     }),
+    /** Who the minutes would reach, with the addresses actually held on their accounts. */
+    circulationPreview: b.query({
+      query: (id) => `/meetings/${id}/circulation`,
+      providesTags: (_r, _e, id) => [{ type: 'Meeting', id }],
+    }),
+    /** Sends the minutes to the person asking and nobody else, so they can see what lands. */
+    testMinutesEmail: b.mutation({
+      query: (id) => ({ url: `/meetings/${id}/minutes/test-email`, method: 'POST' }),
+    }),
 
     // ---- attendees, presence, parking lot ----
     patchPresence: b.mutation({
@@ -167,4 +176,5 @@ export const {
   useAppendTranscriptMutation, useClearTranscriptMutation, usePutAiSummaryMutation,
   useApplyAiActionsMutation, useLogAiDecisionsMutation,
   useCreateActionItemMutation, useExtractActionsMutation, useRemindOwnersMutation, useCreateDecisionMutation,
+  useCirculationPreviewQuery, useTestMinutesEmailMutation,
 } = meetingsApi;

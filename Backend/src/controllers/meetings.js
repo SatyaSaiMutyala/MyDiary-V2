@@ -5,6 +5,7 @@ import { ActionItem, serializeAction } from '../models/ActionItem.js';
 import { serializeDecision } from '../models/Decision.js';
 import { describeChanges } from '../services/audit.js';
 import * as meetings from '../services/meetings.js';
+import { mailEnabled } from '../services/mail.js';
 import { notify } from '../services/notifications.js';
 import { TIME_RE, cleanName, isValidDateStr, short } from '../services/people.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
@@ -260,15 +261,41 @@ export const reopenMinutes = async (req, res) => {
 
 /** POST /api/meetings/:id/minutes/circulate → recipient summary. @type {import('express').RequestHandler} */
 export const circulateMinutes = async (req, res) => {
-  const m = await meetings.findMeetingOr404(req.params.id, currentUser(req));
-  const recipients = await meetings.circulateMinutes(m);
+  const me = currentUser(req);
+  const m = await meetings.findMeetingOr404(req.params.id, me);
+  const recipients = await meetings.circulateMinutes(m, me);
+
+  // The trail records what was actually delivered, so "did they get the minutes?" has an answer
+  // a week later. A circulation that reached nobody says so rather than reading like a success.
+  const bits = [`${recipients.sent.length} delivered`];
+  if (recipients.failed.length) bits.push(`${recipients.failed.length} failed`);
+  if (recipients.noEmail.length) bits.push(`${recipients.noEmail.length} skipped — no email address`);
   res.locals.audit = {
     action: 'update',
     entity: m.title,
     entityId: m._id.toString(),
-    details: `Minutes circulated to ${recipients.total} recipient${recipients.total === 1 ? '' : 's'} (${recipients.internal} internal, ${recipients.externalWithEmail.length} external${recipients.externalWithoutEmail.length ? `; ${recipients.externalWithoutEmail.length} skipped — no email` : ''})`,
+    details: recipients.emailEnabled
+      ? `Minutes emailed — ${bits.join(', ')}`
+      : 'Tried to circulate the minutes, but email is not set up on this server',
   };
   await respond(req, res, m, { recipients });
+};
+
+/** GET /api/meetings/:id/circulation — who the minutes would reach, with their real addresses. */
+export const circulationPreview = async (req, res) => {
+  const m = await meetings.findMeetingOr404(req.params.id, currentUser(req));
+  const { to, noEmail } = await meetings.circulationRecipients(m);
+  res.json({ emailEnabled: mailEnabled(), to, noEmail });
+};
+
+/** POST /api/meetings/:id/minutes/test-email — sends the minutes to the person asking, and nobody else. */
+export const testMinutesEmail = async (req, res) => {
+  const me = currentUser(req);
+  const m = await meetings.findMeetingOr404(req.params.id, me);
+  if (!me.email) throw badRequest('Your account has no email address to send a test to.');
+  const result = await meetings.sendMinutesTo(m, me, [{ name: me.name, email: me.email }], { test: true });
+  res.locals.audit = false;
+  res.json(result);
 };
 
 // ---------- presence / parking lot ----------

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  How `xcodebuild -exportArchive` turns the archive into the .ipa that goes to App Store Connect.
+
+  app-store-connect is the TestFlight / App Store route (Xcode 15 renamed it from "app-store").
+  Signing stays automatic, as the project is set up, so Xcode fetches the distribution profile for
+  com.trustlab.mydiary under team RR3FM64HK9 rather than needing one named here.
+-->
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>app-store-connect</string>
+
+  <key>teamID</key>
+  <string>RR3FM64HK9</string>
+
+  <key>signingStyle</key>
+  <string>automatic</string>
+
+  <!-- Apple re-signs and thins the binary per device; keep the symbols so crash reports are readable. -->
+  <key>uploadSymbols</key>
+  <true/>
+
+  <key>stripSwiftSymbols</key>
+  <true/>
+
+  <!-- Bitcode has been dead since Xcode 14; leaving it on only produces a warning. -->
+  <key>uploadBitcode</key>
+  <false/>
+
+  <key>destination</key>
+  <string>export</string>
+</dict>
+</plist>

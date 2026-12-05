@@ -72,4 +72,33 @@ export const config = {
    * whole API down over a feature nobody had switched on.
    */
   provisioningToken: str('PROVISIONING_TOKEN', ''),
+  /**
+   * The mailbox minutes are circulated from.
+   *
+   * Left unset the app does not pretend: `enabled` is false, nothing is sent, and the screen says
+   * email is not set up rather than reporting a delivery that never happened. That is the state a
+   * fresh checkout and the test suite run in, so no test ever reaches a real SMTP server.
+   */
+  mail: {
+    enabled: Boolean(env.MAIL_HOST?.trim() && env.MAIL_USER?.trim()),
+    host: str('MAIL_HOST', ''),
+    port: Number.parseInt(str('MAIL_PORT', '587'), 10),
+    // 465 is implicit TLS; 587 starts plain and upgrades with STARTTLS.
+    secure: str('MAIL_SECURE', '') === 'true' || str('MAIL_PORT', '587') === '465',
+    user: str('MAIL_USER', ''),
+    pass: str('MAIL_PASS', ''),
+    from: str('MAIL_FROM', str('MAIL_USER', '')),
+    fromName: str('MAIL_FROM_NAME', 'MyDiary · TrustLab Diagnostics'),
+    /**
+     * Accept a mail server whose TLS certificate does not verify.
+     *
+     * Off by default, and it should stay off for Outlook or any other public provider — a
+     * certificate that does not verify there means something is intercepting the connection the
+     * minutes travel over. It exists for a mail server inside the building with a self-signed
+     * certificate, which is a real arrangement and otherwise cannot be used at all.
+     */
+    allowSelfSignedTls: str('MAIL_TLS_INSECURE', '') === 'true',
+    /** Where "open the meeting in MyDiary" points. */
+    appUrl: str('APP_URL', 'https://mydiary.mytrustlab.co.in'),
+  },
 };

@@ -1,7 +1,7 @@
 /** My Discussion Logs — the informal conversation record: logs, their follow-ups and the two groupings. */
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { auth, createAndLogin, login, startTestApp } from './helpers.js';
+import { auth, createAndLogin, login, LATER, SOON, startTestApp } from './helpers.js';
 
 let ctx;
 let token = '';
@@ -21,7 +21,7 @@ const LOG = {
   summary: 'Called Arjun to chase the Fernandez escalation. Meeting with their CFO on Thu 26 Nov.',
   decisions: 'Arjun to send me the Fernandez proposal before the meeting.',
   tags: ['sales', 'fernandez'],
-  followUps: [{ text: 'Review Fernandez proposal when Arjun sends it', owner: 'Venkata Cherukuri', deadline: '2026-11-25' }],
+  followUps: [{ text: 'Review Fernandez proposal when Arjun sends it', owner: 'Venkata Cherukuri', deadline: SOON }],
 };
 
 const addLog = async (over = {}) => (await post('/api/logs', { ...LOG, ...over })).body.log;
@@ -52,7 +52,7 @@ describe('capture, read, edit and delete a log', () => {
     });
     expect(r.body.log.with).toEqual([{ name: 'Arjun', type: 'internal', email: '' }]);
     expect(r.body.log.tags).toEqual(['sales', 'fernandez']);
-    expect(r.body.log.followUps[0]).toMatchObject({ text: 'Review Fernandez proposal when Arjun sends it', owner: 'Venkata Cherukuri', deadline: '2026-11-25', done: false, status: 'open' });
+    expect(r.body.log.followUps[0]).toMatchObject({ text: 'Review Fernandez proposal when Arjun sends it', owner: 'Venkata Cherukuri', deadline: SOON, done: false, status: 'open' });
     expect(r.body.log.followUps[0].id).toMatch(/^[0-9a-f]{24}$/);
     expect(r.body.log.history[0]).toMatchObject({ user: 'Venkata Cherukuri', action: 'captured the log' });
   });
@@ -82,7 +82,7 @@ describe('capture, read, edit and delete a log', () => {
 
   it('edits the fields the modal saves, replacing the follow-up list', async () => {
     const l = await addLog();
-    const r = await patch(`/api/logs/${l.id}`, { topic: 'Fernandez — countered', channel: 'whatsapp', tags: ['sales'], followUps: [{ text: 'Send the counter', deadline: '2026-11-26' }] });
+    const r = await patch(`/api/logs/${l.id}`, { topic: 'Fernandez — countered', channel: 'whatsapp', tags: ['sales'], followUps: [{ text: 'Send the counter', deadline: SOON }] });
     expect(r.status).toBe(200);
     expect(r.body.log).toMatchObject({ topic: 'Fernandez — countered', channel: 'whatsapp', totalFollowUps: 1 });
     expect(r.body.log.tags).toEqual(['sales']);
@@ -109,13 +109,13 @@ describe('capture, read, edit and delete a log', () => {
 describe('follow-ups of one log', () => {
   it('adds, edits, ticks, flips and removes one', async () => {
     const l = await addLog({ followUps: [] });
-    const add = await post(`/api/logs/${l.id}/followups`, { text: 'Task Fayaz to pull the records', owner: 'Mohammed Fayazuddin', deadline: '2026-11-28' });
+    const add = await post(`/api/logs/${l.id}/followups`, { text: 'Task Fayaz to pull the records', owner: 'Mohammed Fayazuddin', deadline: SOON });
     expect(add.status).toBe(201);
     expect(add.body.followUp).toMatchObject({ text: 'Task Fayaz to pull the records', owner: 'Mohammed Fayazuddin', done: false, status: 'open' });
     const fuId = add.body.followUp.id;
 
-    const edited = await patch(`/api/logs/${l.id}/followups/${fuId}`, { deadline: '2026-12-01', owner: 'Fayaz' });
-    expect(edited.body.followUp).toMatchObject({ deadline: '2026-12-01', owner: 'Fayaz' });
+    const edited = await patch(`/api/logs/${l.id}/followups/${fuId}`, { deadline: LATER, owner: 'Fayaz' });
+    expect(edited.body.followUp).toMatchObject({ deadline: LATER, owner: 'Fayaz' });
 
     const ticked = await post(`/api/logs/${l.id}/followups/${fuId}/status`, { done: true });
     expect(ticked.body.followUp).toMatchObject({ done: true, status: 'done', doneBy: 'Venkata Cherukuri' });
@@ -147,11 +147,11 @@ describe('follow-ups of one log', () => {
 
   it('tells the follow-up owner about it, with every typed word escaped', async () => {
     const fayaz = await createAndLogin(ctx.app, token, { name: 'Mohammed Fayazuddin', email: 'mohammed.fayazuddin@trustlab.co.in', role: 'employee' });
-    await addLog({ topic: '<img src=x onerror=alert(1)>', followUps: [{ text: 'Pull the records', owner: 'Mohammed Fayazuddin', deadline: '2026-11-28' }] });
+    await addLog({ topic: '<img src=x onerror=alert(1)>', followUps: [{ text: 'Pull the records', owner: 'Mohammed Fayazuddin', deadline: SOON }] });
     const notes = await request(ctx.app).get('/api/notifications').set(auth(fayaz.token));
     expect(notes.body.items[0]).toMatchObject({ type: 'action', icon: '\u26a1' });
     expect(notes.body.items[0].text).toContain('Pull the records');
-    expect(notes.body.items[0].text).toContain('due <strong>2026-11-28</strong>');
+    expect(notes.body.items[0].text).toContain(`due <strong>${SOON}</strong>`);
     expect(notes.body.items[0].text).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(notes.body.items[0].text).not.toContain('<img');
   });
@@ -166,10 +166,10 @@ describe('follow-ups of one log', () => {
 describe('the list contract', () => {
   const seed = async () => {
     await addLog();
-    await addLog({ date: '2026-11-21', time: '09:15', channel: 'whatsapp', with: [{ name: 'Dr. Abishekh', type: 'external', email: 'md@careandcure.in' }], topic: 'CME date confirmed', summary: 'Second Sat of December, 60-40 cost split.', decisions: '', tags: ['cme', 'care-and-cure'], followUps: [{ text: 'Schedule the OPD kiosk chat', deadline: '2026-12-05' }] });
+    await addLog({ date: '2026-11-21', time: '09:15', channel: 'whatsapp', with: [{ name: 'Dr. Abishekh', type: 'external', email: 'md@careandcure.in' }], topic: 'CME date confirmed', summary: 'Second Sat of December, 60-40 cost split.', decisions: '', tags: ['cme', 'care-and-cure'], followUps: [{ text: 'Schedule the OPD kiosk chat', deadline: SOON }] });
     await addLog({ date: '2026-11-20', time: '16:45', channel: 'phone', with: [{ name: 'Mr. Ishaq Ahmed', type: 'external' }], topic: 'QMS urgent — document gap flagged', summary: 'Three gaps in the Molecular Biology SOP section.', decisions: '', tags: ['qms', 'nabl'], followUps: [{ text: 'Pull the validation records', owner: 'Mohammed Fayazuddin', deadline: '2020-01-01' }] });
     await addLog({ date: '2026-11-20', time: '14:00', channel: 'in-person', with: [{ name: 'Pavan', type: 'internal' }, { name: 'Satya', type: 'internal' }], topic: 'Gatebook demo review', summary: 'Visitor check-in flow is clean; QR code per visit suggested.', decisions: '', tags: ['gatebook'], followUps: [] });
-    await addLog({ date: '2026-11-17', time: '10:00', channel: 'whatsapp', with: [{ name: 'Priya Menon (Adani HR Lead)', type: 'external' }], topic: 'Adani — pre-meeting prep', summary: 'Per-head pricing, on-site coordinator, 48 hour turnaround.', decisions: '', tags: ['adani', 'sales'], followUps: [{ text: 'Ensure the deck addresses all three', done: true, deadline: '2026-11-24' }] });
+    await addLog({ date: '2026-11-17', time: '10:00', channel: 'whatsapp', with: [{ name: 'Priya Menon (Adani HR Lead)', type: 'external' }], topic: 'Adani — pre-meeting prep', summary: 'Per-head pricing, on-site coordinator, 48 hour turnaround.', decisions: '', tags: ['adani', 'sales'], followUps: [{ text: 'Ensure the deck addresses all three', done: true, deadline: SOON }] });
   };
 
   beforeEach(seed);
@@ -248,7 +248,7 @@ describe('the groupings the screens need', () => {
   beforeEach(async () => {
     await addLog({ date: '2026-11-21', time: '10:30', with: [{ name: 'Arjun', type: 'internal' }], topic: 'Fernandez contract follow-up', tags: ['sales'], followUps: [] });
     await addLog({ date: '2026-11-19', time: '12:30', with: [{ name: 'Arjun', type: 'internal' }], topic: 'Corridor chat', tags: ['sales'], followUps: [{ text: 'Chase it', deadline: '2020-01-01' }] });
-    await addLog({ date: '2026-11-20', time: '09:00', with: [{ name: 'Dr. Abishekh', type: 'external', email: 'md@careandcure.in' }], topic: 'CME date confirmed', tags: ['cme'], followUps: [{ text: 'Book the hall', deadline: '2026-12-05' }, { text: 'Share the brief', done: true }] });
+    await addLog({ date: '2026-11-20', time: '09:00', with: [{ name: 'Dr. Abishekh', type: 'external', email: 'md@careandcure.in' }], topic: 'CME date confirmed', tags: ['cme'], followUps: [{ text: 'Book the hall', deadline: SOON }, { text: 'Share the brief', done: true }] });
   });
 
   it('gives one row per person, newest conversation first', async () => {

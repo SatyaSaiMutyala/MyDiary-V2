@@ -67,7 +67,7 @@ export default function DetailHead({ m, onEdit, onDuplicate, onMarkCompleted, on
         )}
 
         <Box sx={{ mt: '14px', pt: '14px', borderTop: `1px dashed ${tokens.line}` }}>
-          <Grid container spacing={2} alignItems="center">
+          <Grid container spacing={2} sx={{ alignItems: 'center' }}>
             <Grid size={{ xs: 12, md: externals.length ? 6 : 12 }} sx={{ minWidth: 0 }}>
               <FieldLabel sx={{ mb: '6px' }}><span>Internal · {m.attendees.length}</span></FieldLabel>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px', mt: '10px' }}>

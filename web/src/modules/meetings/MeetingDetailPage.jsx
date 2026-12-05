@@ -82,6 +82,7 @@ function MeetingDetail({ id }) {
   const [expandTab, setExpandTab] = useState('subtasks');
   const [aiLoading, setAiLoading] = useState(false);
   const [circOpen, setCircOpen] = useState(false);
+  const [circulating, setCirculating] = useState(false);
   const [focusActionId, setFocusActionId] = useState(null);
 
   // Mutations
@@ -372,12 +373,38 @@ function MeetingDetail({ id }) {
     const ok = await run(finalise(m.id));
     if (ok) setCircOpen(true);
   };
+  /**
+   * Reports what the server actually did, rather than announcing a success.
+   *
+   * It used to say "dispatched to N recipients · delivery receipts will post to Notifications",
+   * which was untrue twice over: nothing was emailed at all, and there are no delivery receipts.
+   */
   const confirmCirculate = async () => {
-    setCircOpen(false);
+    setCirculating(true);
     const res = await run(circulate(m.id));
+    setCirculating(false);
     if (!res) return;
-    const total = res.recipients?.total ?? 0;
-    setTimeout(() => dlg.alert('✓ Minutes dispatched to ' + total + ' recipients. Delivery receipts will post to Notifications as they land.'), 150);
+    setCircOpen(false);
+    const r = res.recipients ?? {};
+    const sent = r.sent ?? [];
+    const failed = r.failed ?? [];
+    const skipped = r.noEmail ?? [];
+
+    const lines = [];
+    if (!r.emailEnabled) lines.push('Email is not set up on this server, so nothing was sent.');
+    else if (!sent.length) lines.push('Nothing could be sent.');
+    else lines.push(`✓ Minutes emailed to ${sent.length} ${sent.length === 1 ? 'person' : 'people'}.`);
+    if (failed.length) {
+      lines.push('', `Did not reach ${failed.length}:`);
+      for (const f of failed.slice(0, 6)) lines.push(`  • ${f.name} — ${f.reason}`);
+      if (failed.length > 6) lines.push(`  • …and ${failed.length - 6} more`);
+    }
+    if (skipped.length) {
+      lines.push('', `No email address for ${skipped.length}:`);
+      for (const n of skipped.slice(0, 6)) lines.push(`  • ${n.name}`);
+      if (skipped.length > 6) lines.push(`  • …and ${skipped.length - 6} more`);
+    }
+    setTimeout(() => dlg.alert(lines.join('\n')), 150);
   };
   const circAddEmail = (idx) => { setCircOpen(false); editExternalEmail(idx); setTimeout(() => setCircOpen(true), 100); };
 
@@ -469,7 +496,7 @@ function MeetingDetail({ id }) {
         onAdd={addAction} onUpdate={updateAction} onDelete={deleteAction} onSelectOwner={selectOwner} onExtract={extractActionsFromMinutes} onRemind={remindOwnersNow}
         onToggleSubtask={toggleSubtask} onAddSubtask={addSubtask} onAddDependency={addDependency} onAddComment={addComment} />}
 
-      <DetailCirculateModal open={circOpen} m={view} onClose={() => setCircOpen(false)} onConfirm={confirmCirculate} onAddEmail={circAddEmail} />
+      <DetailCirculateModal open={circOpen} m={view} sending={circulating} onClose={() => setCircOpen(false)} onConfirm={confirmCirculate} onAddEmail={circAddEmail} />
       {toast}
     </Box>
   );

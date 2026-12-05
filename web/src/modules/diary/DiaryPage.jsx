@@ -149,7 +149,7 @@ export default function DiaryPage() {
       <ApiError error={error} onRetry={retry} sx={{ mb: '14px' }} />
 
       {/* .diary-grid — main 1fr + 260px side; stacks below lg */}
-      <Grid container spacing="14px" alignItems="flex-start">
+      <Grid container spacing="14px" sx={{ alignItems: 'flex-start' }}>
         <Grid size={{ xs: 12, lg: 'grow' }} sx={{ minWidth: 0 }}>
           <Box sx={{ bgcolor: tokens.card, border: `1px solid ${tokens.line}`, borderRadius: tokens.radius, overflow: 'hidden', boxShadow: tokens.shadowSm }}>
             <Fetching on={fetching && !loading} />

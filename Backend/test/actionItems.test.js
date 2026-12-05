@@ -1,7 +1,7 @@
 /** Module 2 — action items: the To-Do source of truth (own collection, queried across meetings). */
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { auth, createAndLogin, login, startTestApp } from './helpers.js';
+import { auth, createAndLogin, inDays, login, SOON, startTestApp } from './helpers.js';
 
 let ctx;
 let token = '';
@@ -12,7 +12,7 @@ const get = (p) => request(ctx.app).get(p).set(auth(token));
 const patch = (p, b) => request(ctx.app).patch(p).set(auth(token)).send(b);
 const del = (p) => request(ctx.app).delete(p).set(auth(token));
 const addAction = async (over = {}) =>
-  (await post(`/api/meetings/${meetingId}/action-items`, { desc: 'Send revised pricing deck', owner: 'Arjun', deadline: '2026-11-28', priority: 'high', ...over })).body.action;
+  (await post(`/api/meetings/${meetingId}/action-items`, { desc: 'Send revised pricing deck', owner: 'Arjun', deadline: SOON, priority: 'high', ...over })).body.action;
 
 beforeAll(async () => {
   ctx = await startTestApp();
@@ -135,7 +135,7 @@ describe('extract from minutes', () => {
 
 describe('a task allocated from My To-Do, with no meeting behind it', () => {
   it('gives it to you when you name nobody', async () => {
-    const r = await post('/api/action-items', { desc: 'Chase the courier contract', deadline: '2026-12-01' });
+    const r = await post('/api/action-items', { desc: 'Chase the courier contract', deadline: SOON });
     expect(r.status).toBe(201);
     expect(r.body.action).toMatchObject({
       owner: 'Venkata Cherukuri', // the signed-in person
@@ -156,7 +156,7 @@ describe('a task allocated from My To-Do, with no meeting behind it', () => {
       name: 'Arjun Mehta', email: 'arjun.todo@trustlab.co.in', role: 'employee', modules: ['todo', 'meetings'],
     });
 
-    const r = await post('/api/action-items', { desc: 'Send the revised pricing deck', owner: 'Arjun Mehta', deadline: '2026-12-02', priority: 'high' });
+    const r = await post('/api/action-items', { desc: 'Send the revised pricing deck', owner: 'Arjun Mehta', deadline: SOON, priority: 'high' });
     expect(r.status).toBe(201);
     expect(r.body.action).toMatchObject({ owner: 'Arjun Mehta', ownerShort: 'AM', priority: 'high', source: 'standalone' });
 
@@ -171,7 +171,7 @@ describe('a task allocated from My To-Do, with no meeting behind it', () => {
 
   it('does not notify you about a task you wrote for yourself', async () => {
     const before = (await get('/api/notifications')).body.items.length;
-    await post('/api/action-items', { desc: 'Read the NABL circular', deadline: '2026-12-03' });
+    await post('/api/action-items', { desc: 'Read the NABL circular', deadline: SOON });
     const after = (await get('/api/notifications')).body.items.length;
     expect(after).toBe(before);
   });
@@ -199,8 +199,8 @@ describe('the two To-Do lists, narrowed on the server', () => {
       name: 'Nisha Rao', email: 'nisha.todo@trustlab.co.in', role: 'employee', modules: ['todo', 'meetings'],
     });
 
-    await post('/api/action-items', { desc: 'MINE — I kept this', deadline: '2026-12-20' });
-    await post('/api/action-items', { desc: 'HERS — I gave her this', owner: 'Nisha Rao', deadline: '2026-12-21' });
+    await post('/api/action-items', { desc: 'MINE — I kept this', deadline: inDays(20) });
+    await post('/api/action-items', { desc: 'HERS — I gave her this', owner: 'Nisha Rao', deadline: inDays(21) });
 
     const owed = await get('/api/action-items?mine=true&limit=200');
     expect(owed.body.items.some((a) => a.desc === 'MINE — I kept this')).toBe(true);
@@ -221,7 +221,7 @@ describe('the two To-Do lists, narrowed on the server', () => {
   it('counts everything it holds, so a capped page can say what it is hiding', async () => {
     await createAndLogin(ctx.app, token, { name: 'Vikram Shah', email: 'vikram.todo@trustlab.co.in', role: 'employee', modules: ['todo'] });
     for (const n of [1, 2, 3]) {
-      await post('/api/action-items', { desc: `Handed over ${n}`, owner: 'Vikram Shah', deadline: `2026-12-0${n}` });
+      await post('/api/action-items', { desc: `Handed over ${n}`, owner: 'Vikram Shah', deadline: inDays(n) });
     }
 
     // The screen can ask for at most 200 rows. The total it reports has to be the real one, or a
@@ -234,7 +234,7 @@ describe('the two To-Do lists, narrowed on the server', () => {
   it('pages, so nothing is stranded beyond the first screenful', async () => {
     await createAndLogin(ctx.app, token, { name: 'Imran Shaikh', email: 'imran.todo@trustlab.co.in', role: 'employee', modules: ['todo'] });
     for (const n of [1, 2, 3]) {
-      await post('/api/action-items', { desc: `Paged ${n}`, owner: 'Imran Shaikh', deadline: `2026-12-0${n}` });
+      await post('/api/action-items', { desc: `Paged ${n}`, owner: 'Imran Shaikh', deadline: inDays(n) });
     }
 
     const one = await get('/api/action-items?delegated=true&limit=2&page=1&sort=deadline');
@@ -267,7 +267,7 @@ describe('status changes reach whoever set the task', () => {
 
   /** A task the admin allocates to Kavya. */
   const allocate = async (desc) => (await request(ctx.app).post('/api/action-items').set(auth(token))
-    .send({ desc, owner: 'Kavya Status', deadline: '2026-12-20', priority: 'high' })).body.action;
+    .send({ desc, owner: 'Kavya Status', deadline: inDays(20), priority: 'high' })).body.action;
 
   it('tells the setter when the owner raises a blocker', async () => {
     const a = await allocate('Pull the NABL validation records');
@@ -292,7 +292,7 @@ describe('status changes reach whoever set the task', () => {
 
   it('says nothing when somebody moves their own task', async () => {
     const own = (await request(ctx.app).post('/api/action-items').set(auth(token))
-      .send({ desc: 'Something I set myself', deadline: '2026-12-20' })).body.action;
+      .send({ desc: 'Something I set myself', deadline: inDays(20) })).body.action;
     const before = (await inbox(token)).length;
     await request(ctx.app).patch(`/api/action-items/${own.id}`).set(auth(token)).send({ status: 'done' });
     expect((await inbox(token)).length).toBe(before);
