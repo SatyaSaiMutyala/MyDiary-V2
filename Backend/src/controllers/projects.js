@@ -231,6 +231,14 @@ const milestoneName = (p, milestoneId) => (milestoneId ? (p.milestones.id(milest
 /** The project's internal people (owner + team), for notifications. @param {any} p */
 const projectPeople = (p) => [p.owner, ...(p.team ?? []).map((/** @type {any} */ t) => t.name)];
 
+/**
+ * The project named in the URL, fetched as the person asking — so one that is not theirs comes
+ * back as "does not exist" instead of opening. Every route below reads its project through this,
+ * which is what keeps the rule in one place rather than in thirty-odd handlers.
+ * @param {any} req
+ */
+const projectFor = (req) => projects.findProjectOr404(req.params.id, currentUser(req));
+
 // ---------- the project ----------
 
 /** GET /api/projects @type {import('express').RequestHandler} */
@@ -238,6 +246,9 @@ export const list = async (req, res) => {
   const me = currentUser(req);
   const { query, flags } = extractFlags(req.query, { mine: ['true', 'false'], overdue: ['true', 'false'] });
   const lq = buildListQuery(query, PROJECTS_LIST);
+  // The portfolio only ever holds projects this person is on. An admin's clause is null: they see all.
+  const visible = projects.visibleClause(me);
+  if (visible) andClause(lq, visible, 'visible', true);
   if (flags.mine === 'true') andClause(lq, projects.mineClause(me.name), 'mine', true);
   if (flags.overdue === 'true') andClause(lq, projects.overdueClause(), 'overdue', true);
   res.json(await projects.listProjects(lq));
@@ -266,14 +277,14 @@ export const create = async (req, res) => {
 
 /** GET /api/projects/:id @type {import('express').RequestHandler} */
 export const get = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   res.json({ project: await projects.withActivity(p) });
 };
 
 /** PATCH /api/projects/:id @type {import('express').RequestHandler} */
 export const update = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   // The same rule as everything inside the project. Without it anybody with the Projects module
   // could rename, re-date or re-own a project they merely work on — while being refused the much
   // smaller change of renaming one of its milestones.
@@ -288,7 +299,7 @@ export const update = async (req, res) => {
 /** DELETE /api/projects/:id — admin, the owner or the person who created it. @type {import('express').RequestHandler} */
 export const remove = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const isOwner = sameName(p.owner, me.name) || (p.createdBy?.id && p.createdBy.id.equals(me._id));
   if (me.role !== 'admin' && !isOwner) throw forbidden('Only an admin, the project owner or the person who created this project can delete it.');
   await p.deleteOne();
@@ -299,7 +310,7 @@ export const remove = async (req, res) => {
 /** POST /api/projects/:id/duplicate @type {import('express').RequestHandler} */
 export const duplicate = async (req, res) => {
   const me = currentUser(req);
-  const src = await projects.findProjectOr404(req.params.id);
+  const src = await projectFor(req);
   const p = await projects.duplicateProject(src, me);
   audit(res, p, `duplicated from ${src.code}`);
   res.status(201);
@@ -308,7 +319,7 @@ export const duplicate = async (req, res) => {
 
 /** POST /api/projects/:id/comments { text } — a note on the project's activity feed. @type {import('express').RequestHandler} */
 export const addComment = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   auditUpdate(res, p, `commented: "${req.body.text}"`);
   await respond(req, res, p);
 };
@@ -342,7 +353,7 @@ const progressOnly = (body, fields) => {
 
 export const addMilestone = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const body = req.body;
   if (body.startDate && body.dueDate && body.startDate > body.dueDate) {
     throw badRequest('The due date must be on or after the start date.', [{ field: 'dueDate', message: 'On or after the start date.' }]);
@@ -368,7 +379,7 @@ export const addMilestone = async (req, res) => {
 
 /** PATCH /api/projects/:id/milestones/:milestoneId @type {import('express').RequestHandler} */
 export const updateMilestone = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (!progressOnly(req.body, ['status'])) requireManage(p, currentUser(req), 'edit a milestone');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const FIELDS = ['name', 'startDate', 'dueDate', 'status', 'owner', 'description'];
@@ -403,7 +414,7 @@ export const updateMilestone = async (req, res) => {
 
 /** DELETE /api/projects/:id/milestones/:milestoneId @type {import('express').RequestHandler} */
 export const removeMilestone = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'delete a milestone');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const name = m.name;
@@ -419,7 +430,7 @@ export const removeMilestone = async (req, res) => {
 
 /** POST /api/projects/:id/milestones/:milestoneId/criteria { text } @type {import('express').RequestHandler} */
 export const addCriterion = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   m.acceptanceCriteria.push({ text: req.body.text, done: false });
   await p.save();
@@ -434,7 +445,7 @@ export const addCriterion = async (req, res) => {
  * @type {import('express').RequestHandler}
  */
 export const updateCriterion = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (!progressOnly(req.body, ['done'])) requireManage(p, currentUser(req), 'edit an acceptance criterion');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const c = projects.criterionOr404(m, indexParam(req.params.index));
@@ -451,7 +462,7 @@ export const updateCriterion = async (req, res) => {
 
 /** DELETE /api/projects/:id/milestones/:milestoneId/criteria/:index @type {import('express').RequestHandler} */
 export const removeCriterion = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'delete an acceptance criterion');
   const m = projects.milestoneOr404(p, req.params.milestoneId);
   const idx = indexParam(req.params.index);
@@ -468,7 +479,7 @@ export const removeCriterion = async (req, res) => {
 /** POST /api/projects/:id/tasks @type {import('express').RequestHandler} */
 export const addTask = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const milestoneId = req.body.milestoneId ? projects.milestoneOr404(p, req.body.milestoneId)._id : null;
   p.tasks.push({
     title: req.body.title,
@@ -491,7 +502,7 @@ export const addTask = async (req, res) => {
 /** PATCH /api/projects/:id/tasks/:taskId @type {import('express').RequestHandler} */
 export const updateTask = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (!progressOnly(req.body, ['status'])) requireManage(p, me, 'edit a task');
   const t = projects.taskOr404(p, req.params.taskId);
   const before = { title: t.title, assignee: t.assignee, status: t.status, dueDate: t.dueDate, priority: t.priority, milestone: milestoneName(p, t.milestoneId) };
@@ -509,7 +520,7 @@ export const updateTask = async (req, res) => {
 
 /** DELETE /api/projects/:id/tasks/:taskId @type {import('express').RequestHandler} */
 export const removeTask = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'delete a task');
   const t = projects.taskOr404(p, req.params.taskId);
   const title = t.title;
@@ -524,7 +535,7 @@ export const removeTask = async (req, res) => {
 /** POST /api/projects/:id/risks @type {import('express').RequestHandler} */
 export const addRisk = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const milestoneId = req.body.milestoneId ? projects.milestoneOr404(p, req.body.milestoneId)._id : null;
   p.risks.push({
     title: req.body.title,
@@ -546,7 +557,7 @@ export const addRisk = async (req, res) => {
 
 /** PATCH /api/projects/:id/risks/:riskId @type {import('express').RequestHandler} */
 export const updateRisk = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (!progressOnly(req.body, ['status'])) requireManage(p, currentUser(req), 'edit a risk');
   const r = projects.riskOr404(p, req.params.riskId);
   const before = { title: r.title, severity: r.severity, mitigation: r.mitigation, owner: r.owner, status: r.status, milestone: milestoneName(p, r.milestoneId) };
@@ -569,7 +580,7 @@ export const updateRisk = async (req, res) => {
 
 /** DELETE /api/projects/:id/risks/:riskId @type {import('express').RequestHandler} */
 export const removeRisk = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'delete a risk');
   const r = projects.riskOr404(p, req.params.riskId);
   const title = r.title;
@@ -583,7 +594,7 @@ export const removeRisk = async (req, res) => {
 
 /** POST /api/projects/:id/kpis @type {import('express').RequestHandler} */
 export const addKpi = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   p.kpis.push({ name: req.body.name, current: req.body.current ?? 0, target: req.body.target ?? 100, unit: req.body.unit ?? '' });
   await p.save();
   const k = p.kpis[p.kpis.length - 1];
@@ -594,7 +605,7 @@ export const addKpi = async (req, res) => {
 
 /** PATCH /api/projects/:id/kpis/:kpiId @type {import('express').RequestHandler} */
 export const updateKpi = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (!progressOnly(req.body, ['current'])) requireManage(p, currentUser(req), 'edit a KPI');
   const k = projects.kpiOr404(p, req.params.kpiId);
   const before = { name: k.name, current: k.current, target: k.target, unit: k.unit };
@@ -607,7 +618,7 @@ export const updateKpi = async (req, res) => {
 
 /** DELETE /api/projects/:id/kpis/:kpiId @type {import('express').RequestHandler} */
 export const removeKpi = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'delete a KPI');
   const k = projects.kpiOr404(p, req.params.kpiId);
   const name = k.name;
@@ -622,7 +633,7 @@ export const removeKpi = async (req, res) => {
 /** POST /api/projects/:id/team @type {import('express').RequestHandler} */
 export const addMember = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   if (p.team.some((/** @type {any} */ t) => sameName(t.name, req.body.name))) throw badRequest(`${req.body.name} is already on this project's team.`, [{ field: 'name', message: 'Already on the team.' }]);
   p.team.push({ name: req.body.name, role: req.body.role ?? '' });
   await p.save();
@@ -637,7 +648,7 @@ export const addMember = async (req, res) => {
 
 /** PATCH /api/projects/:id/team/:memberId @type {import('express').RequestHandler} */
 export const updateMember = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'edit a team member');
   const t = projects.teamMemberOr404(p, req.params.memberId);
   const before = { name: t.name, role: t.role };
@@ -651,7 +662,7 @@ export const updateMember = async (req, res) => {
 
 /** DELETE /api/projects/:id/team/:memberId @type {import('express').RequestHandler} */
 export const removeMember = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'remove somebody from the team');
   const t = projects.teamMemberOr404(p, req.params.memberId);
   const name = t.name;
@@ -663,7 +674,7 @@ export const removeMember = async (req, res) => {
 
 /** POST /api/projects/:id/external @type {import('express').RequestHandler} */
 export const addExternal = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   p.external.push({ name: req.body.name, email: req.body.email ?? '', role: req.body.role ?? '' });
   await p.save();
   const e = p.external[p.external.length - 1];
@@ -674,7 +685,7 @@ export const addExternal = async (req, res) => {
 
 /** PATCH /api/projects/:id/external/:memberId @type {import('express').RequestHandler} */
 export const updateExternal = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'edit an external collaborator');
   const e = projects.externalOr404(p, req.params.memberId);
   const before = { name: e.name, email: e.email, role: e.role };
@@ -687,7 +698,7 @@ export const updateExternal = async (req, res) => {
 
 /** DELETE /api/projects/:id/external/:memberId @type {import('express').RequestHandler} */
 export const removeExternal = async (req, res) => {
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   requireManage(p, currentUser(req), 'remove an external collaborator');
   const e = projects.externalOr404(p, req.params.memberId);
   const name = e.name;
@@ -765,7 +776,7 @@ const readinessDone = (req, res, p, details) => {
 /** POST /api/projects/:id/readiness/seed @type {import('express').RequestHandler} */
 export const loadReadinessSeed = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const n = readiness.loadSeed(p, me);
   await p.save();
   await readinessDone(req, res, p, `loaded the takeoff checklist — ${n.departments} departments, ${n.activities} activities`);
@@ -774,8 +785,10 @@ export const loadReadinessSeed = async (req, res) => {
 /** POST /api/projects/:id/readiness/copy @type {import('express').RequestHandler} */
 export const copyReadiness = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
-  const src = await projects.findProjectOr404(req.body.from);
+  const p = await projectFor(req);
+  // Read as the person asking too: copying is a way of reading, so a checklist cannot be lifted
+  // out of a project they are not on.
+  const src = await projects.findProjectOr404(req.body.from, me);
   const n = readiness.copyFrom(p, src, me);
   await p.save();
   await readinessDone(req, res, p, `copied the takeoff checklist from "${short(src.name, 60)}" — ${n.departments} departments, ${n.activities} activities`);
@@ -784,7 +797,7 @@ export const copyReadiness = async (req, res) => {
 /** POST /api/projects/:id/readiness/departments @type {import('express').RequestHandler} */
 export const addReadinessDept = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const d = readiness.addDept(p, req.body, me);
   await p.save();
   await readinessDone(req, res, p, `added ${d.name} to the takeoff checklist${d.lead ? `, in-charge ${d.lead}` : ''}`);
@@ -793,7 +806,7 @@ export const addReadinessDept = async (req, res) => {
 /** PATCH /api/projects/:id/readiness/departments/:deptId @type {import('express').RequestHandler} */
 export const updateReadinessDept = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const before = (() => { const d = p.readiness?.depts?.id(req.params.deptId); return d ? { name: d.name, lead: d.lead } : null; })();
   const d = readiness.patchDept(p, req.params.deptId, req.body, me);
   await p.save();
@@ -806,7 +819,7 @@ export const updateReadinessDept = async (req, res) => {
 /** DELETE /api/projects/:id/readiness/departments/:deptId @type {import('express').RequestHandler} */
 export const removeReadinessDept = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const gone = readiness.removeDept(p, req.params.deptId, me);
   const withdrawn = readiness.reviewClearance(p);
   await p.save();
@@ -816,7 +829,7 @@ export const removeReadinessDept = async (req, res) => {
 /** POST /api/projects/:id/readiness/activities @type {import('express').RequestHandler} */
 export const addReadinessAct = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const a = readiness.addAct(p, req.body, me);
   const withdrawn = readiness.reviewClearance(p);
   await p.save();
@@ -827,7 +840,7 @@ export const addReadinessAct = async (req, res) => {
 /** PATCH /api/projects/:id/readiness/activities/:actId @type {import('express').RequestHandler} */
 export const updateReadinessAct = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const was = (() => { const a = p.readiness?.acts?.id(req.params.actId); return a ? { owner: a.owner, status: a.status } : null; })();
   const a = readiness.patchAct(p, req.params.actId, req.body, me);
   const withdrawn = readiness.reviewClearance(p);
@@ -847,7 +860,7 @@ export const updateReadinessAct = async (req, res) => {
 /** DELETE /api/projects/:id/readiness/activities/:actId @type {import('express').RequestHandler} */
 export const removeReadinessAct = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   const gone = readiness.removeAct(p, req.params.actId, me);
   const withdrawn = readiness.reviewClearance(p);
   await p.save();
@@ -857,7 +870,7 @@ export const removeReadinessAct = async (req, res) => {
 /** POST /api/projects/:id/readiness/clear @type {import('express').RequestHandler} */
 export const clearForTakeoff = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   readiness.clearForTakeoff(p, me);
   await p.save();
   // Everybody carrying readiness work hears that the project is away.
@@ -877,7 +890,7 @@ export const clearForTakeoff = async (req, res) => {
 /** POST /api/projects/:id/readiness/withdraw @type {import('express').RequestHandler} */
 export const withdrawTakeoff = async (req, res) => {
   const me = currentUser(req);
-  const p = await projects.findProjectOr404(req.params.id);
+  const p = await projectFor(req);
   readiness.withdrawClearance(p, me);
   await p.save();
   await readinessDone(req, res, p, 'withdrew the takeoff clearance');

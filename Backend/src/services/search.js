@@ -17,6 +17,7 @@ import { Integration } from '../models/Integration.js';
 import { Meeting } from '../models/Meeting.js';
 import { MeetingRequest } from '../models/MeetingRequest.js';
 import { Project } from '../models/Project.js';
+import { visibleClause as projectVisibleClause } from './projects.js';
 import { Template } from '../models/Template.js';
 import { User } from '../models/User.js';
 import { Visit } from '../models/Visit.js';
@@ -211,10 +212,12 @@ registerSearch({
   key: 'projects',
   label: 'Projects',
   canUse: (u) => hasModule(u, 'projects'),
-  async search(q, limit) {
-    const docs = await Project.find(
-      searchFilter(q, ['name', 'code', 'description', 'owner', 'team.name', 'external.name', 'milestones.name', 'tasks.title', 'risks.title']),
-    )
+  async search(q, limit, user) {
+    // A project is private to the people on it, so search must not be the back door that names
+    // one to somebody who cannot open it.
+    const visible = projectVisibleClause(user);
+    const match = searchFilter(q, ['name', 'code', 'description', 'owner', 'team.name', 'external.name', 'milestones.name', 'tasks.title', 'risks.title']);
+    const docs = await Project.find(visible ? { $and: [visible, match] } : match)
       .sort({ updatedAt: -1, _id: -1 })
       .limit(limit);
     return docs.map((p) => ({

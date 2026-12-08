@@ -322,3 +322,59 @@ describe('telling people they are on a meeting', () => {
     expect((await inbox(kavyaToken)).length).toBe(hersBefore);
   });
 });
+
+/**
+ * The minute taker and the joining link.
+ *
+ * Both were on the scheduling form from the start, and neither was ever sent to the server — you
+ * could fill them in, press Save, and the meeting came back without them. These prove the round
+ * trip, because a field that looks saved and is not is worse than no field at all.
+ */
+describe('the minute taker and the virtual link', () => {
+  it('defaults both to blank rather than inventing one', async () => {
+    const m = await makeMeeting();
+    expect(m.minuteTaker).toBe('');
+    expect(m.vlink).toBe('');
+  });
+
+  it('keeps what was typed, and gives it back on the next read', async () => {
+    const m = await makeMeeting({
+      mode: '🔀 Hybrid',
+      minuteTaker: 'Anusha Singh',
+      vlink: 'https://meet.google.com/abc-defg-hij',
+    });
+    expect(m.minuteTaker).toBe('Anusha Singh');
+    expect(m.vlink).toBe('https://meet.google.com/abc-defg-hij');
+
+    const again = (await get(`/api/meetings/${m.id}`)).body.meeting;
+    expect(again.minuteTaker).toBe('Anusha Singh');
+    expect(again.vlink).toBe('https://meet.google.com/abc-defg-hij');
+  });
+
+  it('lets an edit change them, and lets an edit empty them', async () => {
+    const m = await makeMeeting({ minuteTaker: 'Anusha Singh', vlink: 'https://zoom.us/j/111' });
+
+    const changed = (await patch(`/api/meetings/${m.id}`, { minuteTaker: 'Mohammed Fayazuddin', vlink: 'https://zoom.us/j/222' })).body.meeting;
+    expect(changed.minuteTaker).toBe('Mohammed Fayazuddin');
+    expect(changed.vlink).toBe('https://zoom.us/j/222');
+
+    // Clearing a box has to actually clear it — the old value must not survive as a leftover.
+    const cleared = (await patch(`/api/meetings/${m.id}`, { minuteTaker: '', vlink: '' })).body.meeting;
+    expect(cleared.minuteTaker).toBe('');
+    expect(cleared.vlink).toBe('');
+  });
+
+  it('writes both to the activity log, so a changed link is traceable', async () => {
+    const m = await makeMeeting({ minuteTaker: 'Anusha Singh', vlink: 'https://zoom.us/j/111' });
+    await patch(`/api/meetings/${m.id}`, { minuteTaker: 'Mohammed Fayazuddin', vlink: 'https://zoom.us/j/999' });
+    const log = JSON.stringify((await get('/api/audit?limit=20')).body.items ?? []);
+    expect(log).toMatch(/minuteTaker|Minute taker/i);
+    expect(log).toMatch(/vlink|Virtual link/i);
+  });
+
+  it('refuses a link longer than the column allows, with a message that says so', async () => {
+    const r = await post('/api/meetings', { ...base, vlink: 'https://z.us/'.padEnd(600, 'x') });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toMatch(/Virtual link/i);
+  });
+});

@@ -218,9 +218,10 @@ export default function ScheduleMeetingPage() {
     setDuration(existing.dur || '1h');
     setMode(MODES.includes(existing.mode) ? existing.mode : MODES[0]);
     setLoc(existing.loc && existing.loc !== 'TBD' ? existing.loc : '');
+    setVlink(existing.vlink || '');
     setChair(existing.chair || '');
     setInternals(existing.attendees ?? []);
-    setMinuteTaker('');
+    setMinuteTaker(existing.minuteTaker || '');
     setExternals((existing.external ?? []).map((e) => ({ name: e.name, email: e.email || '' })));
     const items = existing.agenda ?? [];
     setAgenda(items.length
@@ -253,7 +254,6 @@ export default function ScheduleMeetingPage() {
   const tc = TYPE_COLORS[type] || TYPE_COLORS.internal;
 
   // saveScheduleDraft()
-  const saveDraft = () => dlg.alert('✓ Draft saved. You can resume editing from My Meetings → Drafts section (not shown in this prototype).');
 
   // POST /api/meetings for a new meeting, PATCH /api/meetings/:id when editing one.
   const saveNewMeeting = async () => {
@@ -273,7 +273,9 @@ export default function ScheduleMeetingPage() {
       // Everything left blank is omitted so the API's own defaults apply (chair = me, loc = TBD, agenda times 10m,
       // presence / pre-read built from the attendee list).
       ...(chair.trim() ? { chair: chair.trim() } : {}),
+      ...(minuteTaker.trim() ? { minuteTaker: minuteTaker.trim() } : {}),
       ...(loc.trim() ? { loc: loc.trim() } : {}),
+      ...(vlink.trim() ? { vlink: vlink.trim() } : {}),
       ...(internals.length ? { attendees: internals } : {}),
       ...(externals.length ? { external: externals.map(e => ({ name: e.name, email: e.email || '' })) } : {}),
       ...(agendaItems.length ? { agenda: agendaItems, agendaTimes, agendaNotes } : {}),
@@ -287,7 +289,9 @@ export default function ScheduleMeetingPage() {
           id: editId,
           ...body,
           chair: chair.trim(),
+          minuteTaker: minuteTaker.trim(),
           loc: loc.trim(),
+          vlink: vlink.trim(),
           attendees: internals,
           external: externals.map((e) => ({ name: e.name, email: e.email || '' })),
           agenda: agendaItems,
@@ -465,7 +469,6 @@ export default function ScheduleMeetingPage() {
             </Typography>
             <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <Btn variant="ghost" onClick={async () => { if (await dlg.confirm(isEdit ? 'Discard your changes to this meeting?' : 'Discard this meeting draft?')) navigate(isEdit ? `/meetings/${editId}` : '/meetings'); }}>Cancel</Btn>
-              {!isEdit && <Btn onClick={saveDraft}><Icon name="save" />Save as Draft</Btn>}
               <Btn variant="primary" onClick={saveNewMeeting} disabled={saving}>{saving ? (isEdit ? 'Saving…' : 'Scheduling…') : (isEdit ? 'Save Changes →' : 'Schedule Meeting →')}</Btn>
             </Box>
           </Box>

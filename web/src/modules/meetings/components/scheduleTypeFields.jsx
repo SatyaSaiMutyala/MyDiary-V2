@@ -37,7 +37,6 @@ export default function ScheduleTypeFields({ type, ts, setTs, tg, setTg }) {
           <SelectInput value={v('deptOwner', '— Select —')} onChange={on('deptOwner')}>{opts(['— Select —', 'Accounts', 'HR', 'Customer Service', 'Material Management', 'Information Technology', 'Logistics', 'Clinical Ops (TAT)', 'Quality (QMS)', 'Procurement', 'Biomedical Operations', 'Audit, Risk & Compliance', 'Growth & Revenue', 'Home Collections', 'Cross-functional'])}</SelectInput></Field></Grid>
         <Grid size={col2}><Field label="Sub-type"><SelectInput value={v('subType', 'Ops Review')} onChange={on('subType')}>{opts(['Ops Review', '1:1 Catch-up', 'Project Sync', 'HOD Meeting', 'Incident Review', 'Strategy Session', 'Training'])}</SelectInput></Field></Grid>
       </Row>
-      <ToggleRow label="Link to DRM Cadence (TL-EXEC-RVW-001)" desc="If this is part of the weekly / monthly department review cadence, link it so minutes roll up." on={!!tg.drm} onChange={x => setTg('drm', x)} />
       <ToggleRow label="Recurring Meeting" desc="Weekly / monthly / quarterly — auto-schedule future instances." on={!!tg.recurring} onChange={x => setTg('recurring', x)} />
     </Box>
   );

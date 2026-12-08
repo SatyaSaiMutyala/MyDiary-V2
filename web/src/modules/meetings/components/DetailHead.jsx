@@ -55,6 +55,19 @@ export default function DetailHead({ m, onEdit, onDuplicate, onMarkCompleted, on
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}><span><Icon name="clock" /></span><strong>{formatTime(m.time)}</strong> · {m.dur}</Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}><span>{m.mode.split(' ')[0]}</span>{m.loc}</Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}><span><Icon name="person" /></span>Chair: <strong>{m.chair}</strong></Box>
+              {m.minuteTaker && <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}><span><Icon name="clipboard" /></span>Minutes: <strong>{m.minuteTaker}</strong></Box>}
+              {/* The one thing somebody opens this page for when the meeting is about to start. */}
+              {m.vlink && (
+                <Box
+                  component="a"
+                  href={m.vlink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  sx={{ display: 'flex', alignItems: 'center', gap: '6px', color: tokens.tealDark, fontWeight: 700, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                >
+                  <span><Icon name="link" /></span>Join the call
+                </Box>
+              )}
             </Box>
           </Box>
           <Box sx={{ display: 'flex', gap: 1, flexShrink: 0, flexWrap: 'wrap' }}>{actionBtns}</Box>

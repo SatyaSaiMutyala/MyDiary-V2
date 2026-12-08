@@ -114,7 +114,9 @@ export async function createMeeting(input, me) {
     dur: input.dur ?? '1h',
     status: input.status ?? 'upcoming',
     chair: input.chair ?? me.name,
+    minuteTaker: input.minuteTaker ?? '',
     loc: input.loc ?? 'TBD',
+    vlink: input.vlink ?? '',
     mode: input.mode ?? '📍 In-person',
     attendees,
     external: mergeExternal(input.external ?? []),
@@ -162,7 +164,7 @@ async function notifyInvited(m, names, me, added = false) {
   });
 }
 
-export const MEETING_CHANGE_FIELDS = ['title', 'type', 'date', 'time', 'dur', 'chair', 'loc', 'mode', 'attendees', 'external', 'agenda', 'agendaTimes', 'agendaNotes', 'subBadge', 'clientCode', 'clientName'];
+export const MEETING_CHANGE_FIELDS = ['title', 'type', 'date', 'time', 'dur', 'chair', 'minuteTaker', 'loc', 'vlink', 'mode', 'attendees', 'external', 'agenda', 'agendaTimes', 'agendaNotes', 'subBadge', 'clientCode', 'clientName'];
 /** @param {any} m */
 export const meetingSnapshot = (m) => ({
   title: m.title,
@@ -171,7 +173,9 @@ export const meetingSnapshot = (m) => ({
   time: m.time,
   dur: m.dur,
   chair: m.chair,
+  minuteTaker: m.minuteTaker,
   loc: m.loc,
+  vlink: m.vlink,
   mode: m.mode,
   attendees: [...m.attendees],
   external: m.external.map((e) => e.name),
@@ -192,7 +196,7 @@ export async function patchMeeting(m, patch, me) {
   const before = meetingSnapshot(m);
   /** @type {string[]} */
   let newlyInvited = [];
-  for (const f of ['title', 'type', 'date', 'time', 'dur', 'chair', 'loc', 'mode', 'subBadge', 'clientCode', 'clientName', 'parkingLot', 'contributions', 'carriedOver', 'polls', 'contextCard']) {
+  for (const f of ['title', 'type', 'date', 'time', 'dur', 'chair', 'minuteTaker', 'loc', 'vlink', 'mode', 'subBadge', 'clientCode', 'clientName', 'parkingLot', 'contributions', 'carriedOver', 'polls', 'contextCard']) {
     if (patch[f] !== undefined) {
       m[f] = patch[f];
       if (['contributions', 'carriedOver', 'polls', 'contextCard'].includes(f)) m.markModified(f);

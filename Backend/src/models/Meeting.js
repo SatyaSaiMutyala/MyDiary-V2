@@ -47,7 +47,11 @@ const meetingSchema = new Schema(
     dur: { type: String, default: '1h' },
     status: { type: String, enum: MEETING_STATUSES, default: 'upcoming' },
     chair: { type: String, default: '' },
+    /** Who writes the minutes. Shown on the Minutes tab so the room knows whose job it is. */
+    minuteTaker: { type: String, default: '' },
     loc: { type: String, default: 'TBD' },
+    /** Zoom / Teams / Meet link. A virtual or hybrid meeting without one is one nobody can join. */
+    vlink: { type: String, default: '' },
     mode: { type: String, default: '📍 In-person' },
     /** Internal attendees, e.g. "N. Sharma (CFO)". */
     attendees: { type: [String], default: [] },
@@ -117,7 +121,9 @@ export function serializeMeeting(m, actions = []) {
     dur: m.dur ?? '1h',
     status: m.status,
     chair: m.chair ?? '',
+    minuteTaker: m.minuteTaker ?? '',
     loc: m.loc ?? '',
+    vlink: m.vlink ?? '',
     mode: m.mode ?? '',
     attendees: [...(m.attendees ?? [])],
     external: (m.external ?? []).map(serializeExternal),

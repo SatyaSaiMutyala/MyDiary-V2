@@ -7,7 +7,7 @@ import { ProjectTemplate } from '../models/ProjectTemplate.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { listResponse, pickFields } from '../utils/paginate.js';
 import { MODULE_LABELS } from './audit.js';
-import { cleanName, nameClause, plusDays, short, todayStr } from './people.js';
+import { cleanName, nameClause, plusDays, sameName, short, todayStr } from './people.js';
 import { notify } from './notifications.js';
 import { html } from '../utils/html.js';
 import { seedingAllowed as seedGuard } from './seedGuard.js';
@@ -42,13 +42,75 @@ function parseActivityAt(s) {
   return new Date(Number(d[3]), month, Number(d[1]), hours, minutes, 0, 0);
 }
 
+// ---------- who may see a project ----------
+
+/**
+ * Every place a project can carry a person's name. Someone named in ANY of them is on the project
+ * and may open it; everybody else is not shown it at all.
+ *
+ * It is this wide on purpose. Narrowing it to the Team tab alone would hand somebody a milestone, a
+ * task or a readiness activity and then refuse them the page it lives on — work assigned into a room
+ * they cannot enter. Every name here was put there by somebody deciding this person is involved.
+ */
+const PERSON_PATHS = [
+  'owner',
+  'team.name',
+  'external.name',
+  'milestones.owner',
+  'tasks.assignee',
+  'risks.owner',
+  'readiness.depts.lead',
+  'readiness.depts.head',
+  'readiness.acts.owner',
+];
+
+/**
+ * A project is private to the people on it (PERSON_PATHS above) and to whoever created it — who
+ * would otherwise lose a project the moment they left their own name off it. Admins see everything,
+ * because somebody has to.
+ *
+ * Being able to SEE a project is not being able to CHANGE it: that is `readiness.canManage`, which
+ * is far narrower (admin or owner). Sight is wide, editing is tight.
+ * @param {any} p @param {any} me
+ */
+export function canSee(p, me) {
+  if (me?.role === 'admin') return true;
+  const named = (/** @type {any} */ v) => sameName(v, me?.name);
+  if (named(p.owner)) return true;
+  if ((p.team ?? []).some((/** @type {any} */ t) => named(t.name))) return true;
+  if ((p.external ?? []).some((/** @type {any} */ e) => named(e.name))) return true;
+  if ((p.milestones ?? []).some((/** @type {any} */ m) => named(m.owner))) return true;
+  if ((p.tasks ?? []).some((/** @type {any} */ t) => named(t.assignee))) return true;
+  if ((p.risks ?? []).some((/** @type {any} */ r) => named(r.owner))) return true;
+  if ((p.readiness?.depts ?? []).some((/** @type {any} */ d) => named(d.lead) || named(d.head))) return true;
+  if ((p.readiness?.acts ?? []).some((/** @type {any} */ a) => named(a.owner))) return true;
+  return Boolean(p.createdBy?.id && me?._id && String(p.createdBy.id) === String(me._id));
+}
+
+/**
+ * The same rule as a Mongo filter, for list queries. `null` means "no restriction" (an admin).
+ * @param {any} me
+ */
+export const visibleClause = (me) =>
+  me?.role === 'admin'
+    ? null
+    : { $or: [...PERSON_PATHS.map((path) => nameClause(path, me?.name ?? '')), { 'createdBy.id': me?._id ?? null }] };
+
 // ---------- lookups ----------
 
-/** @param {string} id */
-export async function findProjectOr404(id) {
+/**
+ * The project at `id`, or 404.
+ *
+ * When a viewer is given, a project they are not on is reported as not existing rather than
+ * refused: a "you may not see this" tells an outsider the project is real, who it belongs to is
+ * guessable from the id, and that is itself a leak. Not found is the honest answer to them.
+ * @param {string} id @param {any} [me] the viewer, when the route has one
+ */
+export async function findProjectOr404(id, me) {
   if (!mongoose.isValidObjectId(id)) throw notFound('That project does not exist.');
   const p = await Project.findById(id);
   if (!p) throw notFound('That project does not exist.');
+  if (me && !canSee(p, me)) throw notFound('That project does not exist.');
   return p;
 }
 

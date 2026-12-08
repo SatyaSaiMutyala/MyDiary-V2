@@ -201,12 +201,26 @@ describe('create, read, update and delete', () => {
     expect(ok.body.project.tasks[0].id).toBe(task.id);
   });
 
-  it('404s for an unknown id and refuses a delete by someone else', async () => {
+  it('404s for an unknown id, and hides a project from somebody who is not on it', async () => {
     expect((await get('/api/projects/6b02dd827da25d9a175e14e8')).status).toBe(404);
     expect((await get('/api/projects/not-an-id')).status).toBe(404);
     const other = await createAndLogin(ctx.app, token, { name: 'Madhavi', email: 'madhavi@trustlab.co.in', role: 'employee', modules: ['projects', 'dashboard'] });
     const p = await make();
+    // Not on the project: it is not refused to her, it does not exist for her. Saying "you may not
+    // see this" would confirm the project is real and tell her whose it is.
     const r = await del(`/api/projects/${p.id}`, other.token);
+    expect(r.status).toBe(404);
+    expect(r.body.error.message).toMatch(/does not exist/);
+    expect((await get(`/api/projects/${p.id}`, other.token)).status).toBe(404);
+  });
+
+  it('refuses a delete by somebody who is on the project but does not run it', async () => {
+    const member = await createAndLogin(ctx.app, token, { name: 'Sunil Team', email: 'sunil.team@trustlab.co.in', role: 'employee', modules: ['projects', 'dashboard'] });
+    const p = await make();
+    await post(`/api/projects/${p.id}/team`, { name: 'Sunil Team', role: 'Analyst' });
+    // He can open it — so he gets the real reason, not a locked door pretending to be a wall.
+    expect((await get(`/api/projects/${p.id}`, member.token)).status).toBe(200);
+    const r = await del(`/api/projects/${p.id}`, member.token);
     expect(r.status).toBe(403);
     expect(r.body.error.message).toMatch(/Only an admin, the project owner/);
   });
@@ -642,6 +656,8 @@ describe('the takeoff checklist', () => {
   });
 
   it('lets only an admin or the project owner build it', async () => {
+    // On the team, so she can open the project — and is still refused the checklist itself.
+    await request(ctx.app).post(`/api/projects/${pid}/team`).set(auth(token)).send({ name: 'Kavya Ready', role: 'Technologist' });
     const mine = await request(ctx.app).post(R('/departments')).set(auth(kavya.token)).send({ name: 'Logistics' });
     expect(mine.status).toBe(403);
     expect(mine.body.error.message).toMatch(/admin or the project owner/i);
@@ -654,7 +670,9 @@ describe('the takeoff checklist', () => {
     const a = (await request(ctx.app).post(R('/activities')).set(auth(token))
       .send({ dept: d.id, title: 'Dry run from all 6 points to the NRL', gate: true, week: 4 })).body.project.readiness.acts[0];
 
-    // Somebody with no part in it cannot give the work away.
+    // Somebody on the project but with no part in THIS activity cannot give the work away.
+    // (Someone not on the project at all never gets this far — the project is not shown to them.)
+    await request(ctx.app).post(`/api/projects/${pid}/team`).set(auth(token)).send({ name: 'Sravan Ready', role: 'Accountant' });
     expect((await request(ctx.app).patch(R(`/activities/${a.id}`)).set(auth(sravan.token)).send({ owner: 'Sravan Ready' })).status).toBe(403);
 
     // The in-charge can.
@@ -747,6 +765,9 @@ describe('editing and deleting what a project holds', () => {
 
   beforeEach(async () => {
     pid = (await post('/api/projects', { ...base, name: 'Owned by Rekha', owner: 'Rekha Owner' })).body.project.id;
+    // Tagged onto the team, which is what lets him open the project at all. Being handed a task is
+    // not the same thing — the Team tab is what grants sight of it.
+    await post(P('/team'), { name: 'Imran Member', role: 'Analyst' });
     msId = (await post(P('/milestones'), { name: 'Dry run complete', dueDate: '2027-01-15', owner: 'Rekha Owner' })).body.project.milestones.at(-1).id;
     taskId = (await post(P('/tasks'), { title: 'Book the board room', assignee: 'Imran Member' })).body.project.tasks.at(-1).id;
     riskId = (await post(P('/risks'), { title: 'Courier may miss the cut-off', severity: 'high' })).body.project.risks.at(-1).id;
@@ -819,7 +840,8 @@ describe('editing and deleting what a project holds', () => {
 
   it('holds the team and the KPI list to the same rule', async () => {
     const t = bystander.token;
-    const member = (await post(P('/team'), { name: 'Imran Member', role: 'Analyst' })).body.project.team.at(-1);
+    // Imran is already on the team (beforeEach); this adds a second person to edit and delete.
+    const member = (await post(P('/team'), { name: 'Rekha Owner', role: 'Analyst' })).body.project.team.at(-1);
     const kpi = (await post(P('/kpis'), { name: 'Dry runs passed', current: 0, target: 6 })).body.project.kpis.at(-1);
 
     expect((await patch(P(`/team/${member.id}`), { role: 'Project Lead' }, t)).status).toBe(403);
@@ -872,15 +894,120 @@ describe('a milestone runs between two dates', () => {
 
 describe('editing the project itself', () => {
   it('is for an admin or the owner, like everything inside it', async () => {
-    const outsider = await createAndLogin(ctx.app, token, { name: 'Nikhil Outside', email: 'nikhil.outside@trustlab.co.in', role: 'employee', modules: ['dashboard', 'projects'] });
+    const member = await createAndLogin(ctx.app, token, { name: 'Nikhil Inside', email: 'nikhil.inside@trustlab.co.in', role: 'employee', modules: ['dashboard', 'projects'] });
     const p = await make({ name: 'Owned elsewhere', owner: 'Venkata Cherukuri' });
+    await post(`/api/projects/${p.id}/team`, { name: 'Nikhil Inside', role: 'Analyst' });
 
-    const r = await patch(`/api/projects/${p.id}`, { name: 'Renamed by a bystander' }, outsider.token);
+    const r = await patch(`/api/projects/${p.id}`, { name: 'Renamed by a bystander' }, member.token);
     expect(r.status).toBe(403);
     expect(r.body.error.message).toMatch(/Only an admin or the project owner/);
     expect((await get(`/api/projects/${p.id}`)).body.project.name).toBe('Owned elsewhere');
 
     // The admin still can.
     expect((await patch(`/api/projects/${p.id}`, { name: 'Renamed properly' })).status).toBe(200);
+  });
+});
+
+/**
+ * Who can SEE a project.
+ *
+ * Until now every signed-in person with the Projects module saw the whole portfolio, whether they
+ * had anything to do with it or not. A project is now private to the people named on it. The rule
+ * is deliberately wider than the Team tab — a milestone owner, a task assignee or a readiness
+ * activity owner is on the project too, and handing somebody work on a page they cannot open would
+ * be worse than the problem being fixed.
+ *
+ * Seeing is not editing: these people can open the project, and are still refused every rename and
+ * delete by the rules tested above.
+ */
+describe('who can see a project at all', () => {
+  let outsider;
+  let p;
+
+  const titles = async (t) => (await get('/api/projects?limit=200', t)).body.items.map((x) => x.name);
+
+  beforeAll(async () => {
+    outsider = await createAndLogin(ctx.app, token, { name: 'Lata Outside', email: 'lata.outside@trustlab.co.in', role: 'employee', title: 'Analyst', department: 'Operations', modules: ['dashboard', 'projects'] });
+  });
+
+  beforeEach(async () => {
+    p = await make({ name: 'Private to its people', owner: 'Venkata Cherukuri' });
+  });
+
+  it('keeps a project out of the portfolio of somebody who has no part in it', async () => {
+    expect(await titles(outsider.token)).not.toContain('Private to its people');
+    // …and the direct link is not a way round the list.
+    expect((await get(`/api/projects/${p.id}`, outsider.token)).status).toBe(404);
+  });
+
+  it('shows it the moment they are tagged onto the team, and hides it again when taken off', async () => {
+    const member = (await post(`/api/projects/${p.id}/team`, { name: 'Lata Outside', role: 'Analyst' })).body.project.team.at(-1);
+    expect(await titles(outsider.token)).toContain('Private to its people');
+    expect((await get(`/api/projects/${p.id}`, outsider.token)).status).toBe(200);
+
+    await del(`/api/projects/${p.id}/team/${member.id}`);
+    expect(await titles(outsider.token)).not.toContain('Private to its people');
+    expect((await get(`/api/projects/${p.id}`, outsider.token)).status).toBe(404);
+  });
+
+  it('counts being given a milestone, a task or a risk as being on the project', async () => {
+    for (const [path, body] of [
+      ['/milestones', { name: 'Dry run', dueDate: '2027-02-01', owner: 'Lata Outside' }],
+      ['/tasks', { title: 'Book the room', assignee: 'Lata Outside' }],
+      ['/risks', { title: 'Courier may miss the cut-off', severity: 'high', owner: 'Lata Outside' }],
+    ]) {
+      const fresh = await make({ name: `Reached via ${path}`, owner: 'Venkata Cherukuri' });
+      expect((await get(`/api/projects/${fresh.id}`, outsider.token)).status).toBe(404);
+      await post(`/api/projects/${fresh.id}${path}`, body);
+      expect((await get(`/api/projects/${fresh.id}`, outsider.token)).status).toBe(200);
+    }
+  });
+
+  it('counts leading a readiness department or owning one of its activities', async () => {
+    const R = `/api/projects/${p.id}/readiness`;
+    expect((await get(`/api/projects/${p.id}`, outsider.token)).status).toBe(404);
+    const d = (await post(`${R}/departments`, { name: 'Logistics', lead: 'Lata Outside' })).body.project.readiness.depts.at(-1);
+    expect((await get(`/api/projects/${p.id}`, outsider.token)).status).toBe(200);
+
+    // And an activity owner on a department somebody else leads.
+    const other = await createAndLogin(ctx.app, token, { name: 'Balu Act', email: 'balu.act@trustlab.co.in', role: 'employee', modules: ['dashboard', 'projects'] });
+    expect((await get(`/api/projects/${p.id}`, other.token)).status).toBe(404);
+    await post(`${R}/activities`, { dept: d.id, title: 'Riders in place', owner: 'Balu Act' });
+    expect((await get(`/api/projects/${p.id}`, other.token)).status).toBe(200);
+  });
+
+  it('never loses a project for the person who created it, even off the team', async () => {
+    const creator = await createAndLogin(ctx.app, token, { name: 'Sita Maker', email: 'sita.maker@trustlab.co.in', role: 'employee', title: 'Lead', department: 'Operations', modules: ['dashboard', 'projects'] });
+    // She creates it and hands it to somebody else to own, leaving her own name off it.
+    const hers = (await post('/api/projects', { ...base, name: 'Made and handed over', owner: 'Venkata Cherukuri' }, creator.token)).body.project;
+    expect(hers.owner).toBe('Venkata Cherukuri');
+    expect(await titles(creator.token)).toContain('Made and handed over');
+    expect((await get(`/api/projects/${hers.id}`, creator.token)).status).toBe(200);
+  });
+
+  it('shows an admin everything, because somebody has to be able to', async () => {
+    const theirs = (await post('/api/projects', { ...base, name: 'Nothing to do with the admin', owner: 'Lata Outside' }, outsider.token)).body.project;
+    expect(await titles()).toContain('Nothing to do with the admin');
+    expect((await get(`/api/projects/${theirs.id}`)).status).toBe(200);
+  });
+
+  it('does not let global search name a project to somebody not on it', async () => {
+    // Its own project with its own name: the shared one above is reached by other tests in this
+    // block, so searching for it would prove nothing.
+    await make({ name: 'Zinnia confidential rollout', owner: 'Venkata Cherukuri' });
+    // The response echoes the query back, so only the hits themselves are worth looking at.
+    const hits = async (t) => JSON.stringify((await get('/api/search?q=Zinnia', t)).body.groups ?? []);
+    expect(await hits()).toContain('Zinnia confidential rollout');
+    expect(await hits(outsider.token)).not.toContain('Zinnia confidential rollout');
+  });
+
+  it('refuses to copy a readiness checklist out of a project the asker cannot see', async () => {
+    const secret = await make({ name: 'Somebody else’s checklist', owner: 'Venkata Cherukuri' });
+    await post(`/api/projects/${secret.id}/readiness/departments`, { name: 'Logistics', lead: 'Venkata Cherukuri' });
+    const mine = (await post('/api/projects', { ...base, name: 'Lata’s own', owner: 'Lata Outside' }, outsider.token)).body.project;
+
+    const r = await post(`/api/projects/${mine.id}/readiness/copy`, { from: secret.id }, outsider.token);
+    expect(r.status).toBe(404);
+    expect(r.body.error.message).toMatch(/does not exist/);
   });
 });
